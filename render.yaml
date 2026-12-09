@@ -1,0 +1,23 @@
+# Render Blueprint. Secrets use sync: false, so you enter them in the dashboard (never in git).
+services:
+  - type: web
+    name: privacyvault-api
+    runtime: docker
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: ./api
+    plan: free
+    healthCheckPath: /actuator/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USER
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: PV_WEB_ORIGIN
+        sync: false
+      - key: PV_API_BASE_URL
+        sync: false

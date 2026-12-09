@@ -1,0 +1,31 @@
+server:
+  port: ${PORT:8080}   # Render injects PORT
+  shutdown: graceful
+logging:
+  structured:
+    format:
+      console: logstash   # one JSON object per line; MDC (requestId) included
+spring:
+  application:
+    name: privacyvault
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+  data:
+    redis:
+      url: ${REDIS_URL}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
