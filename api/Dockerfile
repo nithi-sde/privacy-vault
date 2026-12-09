@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # ---- Stage 1: build the jar ----
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /build
 # Copy the pom first so the dependency layer is cached until pom.xml changes.
 COPY pom.xml .
