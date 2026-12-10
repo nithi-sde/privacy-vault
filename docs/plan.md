@@ -7,7 +7,7 @@
 - [x] Day 2 (Dec 9): Multi-stage Dockerfile (non-root), GitHub Actions build + test, Dependabot, deploy to Render, global ProblemDetail error handler, JSON logs + request id.
 
 ## Phase 1 — GitHub OAuth2, JWT, refresh tokens (Dec 10–13)
-- [ ] Day 3: GitHub OAuth App; `oauth2Login` with PKCE + state; create/update user on success (FR-1.1, 1.2).
+- [x] Day 3: GitHub OAuth App; `oauth2Login` with PKCE + state; create/update user on success (FR-1.1, 1.2).
 - [ ] Day 4: RS256 access JWT (15 min), JWKS endpoint, resource-server validation, `@PreAuthorize`, deny by default (FR-1.3, 1.6).
 - [ ] Day 5: Refresh cookie (HttpOnly/Secure/SameSite=Strict), hash stored, rotation + reuse detection, CSRF (FR-1.4, 1.5).
 - [ ] Day 6: Logout; tests for expired, forged, reused tokens; deploy.

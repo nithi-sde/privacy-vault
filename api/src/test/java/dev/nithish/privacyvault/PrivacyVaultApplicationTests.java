@@ -42,12 +42,25 @@ class PrivacyVaultApplicationTests {
     @Test
     void flywayAppliedV1AndUsersTableExists() {
         Integer n = jdbc.queryForObject("select count(*) from users", Integer.class);
-        assertThat(n).isZero();
+        assertThat(n).isNotNull();
+    }
+
+    @Autowired dev.nithish.privacyvault.auth.UserProvisioningService provisioning;
+
+    @Test
+    void repeatLoginReusesTheSameRow() {
+        var first = provisioning.loginGithubUser(123456L);
+        var second = provisioning.loginGithubUser(123456L);
+        assertThat(second.getId()).isEqualTo(first.getId());
+        Integer rows = jdbc.queryForObject("select count(*) from users where github_id = 123456", Integer.class);
+        assertThat(rows).isEqualTo(1);
+        // No plaintext PII is stored at this stage.
+        assertThat(jdbc.queryForObject("select email_enc is null and name_enc is null from users where github_id = 123456", Boolean.class)).isTrue();
     }
 
     @Test
     void healthIsOpenAndEverythingElseDenied() throws Exception {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
-        mvc.perform(get("/api/v1/anything")).andExpect(status().is4xxClientError());
+        mvc.perform(get("/api/v1/anything")).andExpect(status().isUnauthorized());
     }
 }
