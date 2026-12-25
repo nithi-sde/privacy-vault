@@ -69,6 +69,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(pd);
     }
 
+    @ExceptionHandler(dev.nithish.privacyvault.consent.UnknownPurposeException.class)
+    ResponseEntity<Object> handleUnknownPurpose(dev.nithish.privacyvault.consent.UnknownPurposeException ex) {
+        return problem(HttpStatus.NOT_FOUND, "Not Found", "Unknown consent purpose.");
+    }
+
+    /** Invalid path/query parameters (@Validated controllers): 400, with field names but no rejected values. */
+    @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
+    ResponseEntity<Object> handleConstraintViolation(jakarta.validation.ConstraintViolationException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "Bad Request", "Invalid request parameters.");
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> handleUnexpected(Exception ex) {
         log.error("Unhandled exception", ex);
