@@ -106,6 +106,15 @@ public class RefreshTokenService {
         return new Rotation(next.rawToken(), next.expiresAt(), user.getId(), user.getRole(), current.getSessionId());
     }
 
+    /** Session behind a refresh token, for the per-session refresh rate limit (FR-3.2). No state change. */
+    @Transactional(readOnly = true)
+    public Optional<UUID> sessionOf(String rawToken) {
+        if (rawToken == null || !WELL_FORMED.matcher(rawToken).matches()) {
+            return Optional.empty();
+        }
+        return tokens.findByTokenHash(hash(rawToken)).map(RefreshToken::getSessionId);
+    }
+
     /**
      * Logout (Day 6). Revokes the whole family of the presented token, whether it is current, already used or
      * expired: logging out must always work. Unknown or malformed tokens are ignored (logout is idempotent and

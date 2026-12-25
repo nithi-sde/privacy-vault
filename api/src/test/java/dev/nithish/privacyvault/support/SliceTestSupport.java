@@ -21,6 +21,16 @@ import org.springframework.context.annotation.Bean;
 public class SliceTestSupport {
 
     @Bean
+    dev.nithish.privacyvault.ratelimit.RateLimiter rateLimiter() {
+        return (limit, key) -> dev.nithish.privacyvault.ratelimit.RateLimiter.Decision.ALLOW;
+    }
+
+    @Bean
+    dev.nithish.privacyvault.ratelimit.RateLimitPolicy rateLimitPolicy() {
+        return new dev.nithish.privacyvault.ratelimit.RateLimitPolicy(100, 10, 20, 3);
+    }
+
+    @Bean
     SessionService sessionService() {
         SessionService sessions = mock(SessionService.class);
         when(sessions.validate(any(), any())).thenAnswer(inv -> {

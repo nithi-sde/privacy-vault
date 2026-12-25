@@ -1,7 +1,13 @@
 package dev.nithish.privacyvault.auth;
 
 import dev.nithish.privacyvault.auth.jwt.AccessTokenService;
+import dev.nithish.privacyvault.common.ClientIp;
+import dev.nithish.privacyvault.ratelimit.RateLimitExceededException;
+import dev.nithish.privacyvault.ratelimit.RateLimitKeys;
+import dev.nithish.privacyvault.ratelimit.RateLimitPolicy;
+import dev.nithish.privacyvault.ratelimit.RateLimiter;
 import dev.nithish.privacyvault.session.SessionService;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Duration;
 import org.springframework.http.CacheControl;
@@ -25,13 +31,17 @@ public class AuthController {
     private final RefreshTokenService refreshTokens;
     private final AccessTokenService accessTokens;
     private final SessionService sessions;
+    private final RateLimiter rateLimiter;
+    private final RateLimitPolicy rateLimits;
     private final Clock clock;
 
     public AuthController(RefreshTokenService refreshTokens, AccessTokenService accessTokens,
-            SessionService sessions, Clock clock) {
+            SessionService sessions, RateLimiter rateLimiter, RateLimitPolicy rateLimits, Clock clock) {
         this.refreshTokens = refreshTokens;
         this.accessTokens = accessTokens;
         this.sessions = sessions;
+        this.rateLimiter = rateLimiter;
+        this.rateLimits = rateLimits;
         this.clock = clock;
     }
 
@@ -39,7 +49,15 @@ public class AuthController {
     @PostMapping("/refresh")
     @PreAuthorize("permitAll()")
     ResponseEntity<TokenResponse> refresh(
-            @CookieValue(name = RefreshCookies.REFRESH, required = false) String refreshToken) {
+            @CookieValue(name = RefreshCookies.REFRESH, required = false) String refreshToken,
+            HttpServletRequest request) {
+        // FR-3.2: 20/min per session. Unknown tokens are limited per IP instead (they fail anyway).
+        String key = refreshTokens.sessionOf(refreshToken).map(sid -> "session:" + sid)
+                .orElseGet(() -> RateLimitKeys.ip(ClientIp.full(request)));
+        var decision = rateLimiter.tryConsume(rateLimits.refresh(), key);
+        if (!decision.allowed()) {
+            throw new RateLimitExceededException(decision.retryAfterSeconds());
+        }
         var next = refreshTokens.rotate(refreshToken); // throws InvalidRefreshTokenException -> generic 401
         var access = accessTokens.issue(next.userId(), next.role(), next.sessionId());
         Duration remaining = Duration.between(clock.instant(), next.expiresAt());

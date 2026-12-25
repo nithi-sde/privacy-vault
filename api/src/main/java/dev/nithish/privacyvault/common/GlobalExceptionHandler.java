@@ -56,6 +56,19 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(pd);
     }
 
+    /** FR-3.3: per-endpoint limits (refresh per session, DSAR per user). */
+    @ExceptionHandler(dev.nithish.privacyvault.ratelimit.RateLimitExceededException.class)
+    ResponseEntity<Object> handleRateLimited(dev.nithish.privacyvault.ratelimit.RateLimitExceededException ex) {
+        log.warn("security_event=rate_limited scope=endpoint ip_trunc={}", ClientIp.currentTruncated());
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS,
+                "Too many requests. Retry after " + ex.retryAfterSeconds() + " seconds.");
+        pd.setTitle("Too Many Requests");
+        addRequestId(pd);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterSeconds()))
+                .body(pd);
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> handleUnexpected(Exception ex) {
         log.error("Unhandled exception", ex);

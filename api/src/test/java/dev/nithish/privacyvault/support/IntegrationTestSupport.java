@@ -12,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 
@@ -28,6 +29,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(MutableClock.Config.class)
+// All integration tests share one client IP (127.0.0.1); RateLimitIntegrationTest overrides these with the real limits.
+@TestPropertySource(properties = {"pv.ratelimit.global-per-minute=100000", "pv.ratelimit.login-per-minute=100000"})
 public abstract class IntegrationTestSupport {
 
     private record Infra(String jdbcUrl, String user, String password, String redisUrl) {
