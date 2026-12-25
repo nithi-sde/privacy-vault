@@ -43,3 +43,21 @@ management:
   endpoint:
     health:
       show-details: never
+# OpenAPI / Swagger UI (Day 19). Public on purpose: it only describes the API, every /api/v1 call still needs a
+# token. Set PV_API_DOCS_ENABLED=false to switch both off.
+springdoc:
+  api-docs:
+    enabled: ${PV_API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${PV_API_DOCS_ENABLED:true}
+  paths-to-match: /api/v1/**, /.well-known/**
+pv:
+  # FR-7.2 retention rules, applied nightly by the retention job (FR-7.3). ISO-8601 durations; the app refuses
+  # to start if one is missing, zero or negative. See RetentionProperties for what each one covers and why.
+  retention:
+    refresh-tokens-after-expiry: P30D   # token hashes, counted from expiry: kept a month for incident analysis
+    export-files-after-expiry: P90D     # export metadata only (the ZIP itself is wiped when its 24 h link expires)
+    audit-log: P365D                    # security log period; entries hold no PII
+    closed-requests: P1095D             # closed DSARs + tombstones, 3 years after closing: proof we handled them
+    # Not listed on purpose: consent records (kept while the account exists, removed at erasure) and sessions
+    # (Redis expires them).
