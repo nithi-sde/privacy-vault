@@ -1,5 +1,6 @@
 package dev.nithish.privacyvault.dsar;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import dev.nithish.privacyvault.common.CurrentUser;
 import dev.nithish.privacyvault.common.Roles;
 import dev.nithish.privacyvault.session.SessionCheckFilter;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** FR-6.1 - 6.3 for the data subject. Only ever the caller's own requests. */
+@Tag(name = "Requests", description = "Your export and deletion requests (Art. 15, 17, 20)")
 @RestController
 @RequestMapping("/api/v1/dsar")
 public class DsarController {

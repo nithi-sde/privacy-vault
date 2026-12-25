@@ -1,5 +1,6 @@
 package dev.nithish.privacyvault.session;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import dev.nithish.privacyvault.audit.AuditAction;
 import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.common.CurrentUser;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** FR-2.3. Always scoped to the caller's own sessions (user id from the token, never from the request). */
+@Tag(name = "Sessions", description = "Your active sessions; revoke one or all")
 @RestController
 @RequestMapping("/api/v1/sessions")
 public class SessionController {

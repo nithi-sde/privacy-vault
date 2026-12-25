@@ -1,5 +1,6 @@
 package dev.nithish.privacyvault.audit;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import dev.nithish.privacyvault.common.CurrentUser;
 import dev.nithish.privacyvault.common.Roles;
 import jakarta.persistence.criteria.Predicate;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** FR-8.4: users see their own events; admins search all. */
+@Tag(name = "Activity", description = "Audit events: your own activity, and the full log for admins (FR-8.4)")
 @RestController
 @Validated
 @RequestMapping("/api/v1")

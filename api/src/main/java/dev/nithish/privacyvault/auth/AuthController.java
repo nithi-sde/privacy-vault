@@ -1,5 +1,7 @@
 package dev.nithish.privacyvault.auth;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import dev.nithish.privacyvault.auth.jwt.AccessTokenService;
 import dev.nithish.privacyvault.audit.AuditAction;
 import dev.nithish.privacyvault.audit.AuditService;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** FR-1.4 / FR-1.5. The refresh cookie is the credential here; CsrfDoubleSubmitFilter guards this path. */
+@Tag(name = "Auth", description = "Refresh-token rotation, logout and step-up re-login (refresh cookie + CSRF header)")
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
@@ -55,6 +58,7 @@ public class AuthController {
     }
 
     /** Public by design: the caller has no valid access token yet, that is why it is refreshing. */
+    @SecurityRequirements // authenticated by the HttpOnly refresh cookie, not a bearer token
     @PostMapping("/refresh")
     @PreAuthorize("permitAll()")
     ResponseEntity<TokenResponse> refresh(
@@ -82,6 +86,7 @@ public class AuthController {
      * the session that wants to step up; it is remembered in the short-lived OAuth login session and the browser
      * is sent through GitHub again. Part 2 is in LoginSuccessHandler. Nothing changes if the cookie is invalid.
      */
+    @SecurityRequirements // authenticated by the HttpOnly refresh cookie, not a bearer token
     @GetMapping("/step-up")
     @PreAuthorize("permitAll()")
     ResponseEntity<Void> stepUp(@CookieValue(name = RefreshCookies.REFRESH, required = false) String refreshToken,
@@ -105,6 +110,7 @@ public class AuthController {
      * Day 6. Cookie-authenticated like /refresh (so CSRF-guarded), and always succeeds: whatever the state of the
      * token, the browser ends up without cookies and the token family is dead.
      */
+    @SecurityRequirements // authenticated by the HttpOnly refresh cookie, not a bearer token
     @PostMapping("/logout")
     @PreAuthorize("permitAll()")
     ResponseEntity<Void> logout(

@@ -68,6 +68,9 @@ public class SecurityConfig {
             .addFilterAfter(new SessionCheckFilter(sessions), BearerTokenAuthenticationFilter.class)
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/actuator/health", "/.well-known/jwks.json").permitAll()
+                // OpenAPI docs: a description of the API, not data (switch off with PV_API_DOCS_ENABLED=false).
+                .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html",
+                        "/swagger-ui/**").permitAll()
                 // The refresh cookie is the credential here (CSRF filter + token rotation protect it).
                 .requestMatchers(HttpMethod.POST, RefreshCookies.AUTH_PATH + "/refresh",
                         RefreshCookies.AUTH_PATH + "/logout").permitAll()

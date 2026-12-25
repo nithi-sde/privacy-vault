@@ -1,5 +1,6 @@
 package dev.nithish.privacyvault.auth;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import dev.nithish.privacyvault.common.CurrentUser;
 import dev.nithish.privacyvault.common.Roles;
 import dev.nithish.privacyvault.crypto.PiiValue;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** FR-9.1 profile: the caller's own decrypted profile. Always the token's user id; no id parameter exists. */
+@Tag(name = "Profile", description = "Your profile (stored encrypted)")
 @RestController
 @RequestMapping("/api/v1/profile")
 public class ProfileController {

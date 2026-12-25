@@ -1,5 +1,6 @@
 package dev.nithish.privacyvault.consent;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import dev.nithish.privacyvault.audit.AuditAction;
 import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.common.CurrentUser;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** FR-4.1, 4.2, 4.5 for the signed-in user. The user id always comes from the token. */
+@Tag(name = "Consents", description = "Grant and withdraw consent per purpose; full history (FR-4)")
 @RestController
 @Validated
 @RequestMapping("/api/v1")

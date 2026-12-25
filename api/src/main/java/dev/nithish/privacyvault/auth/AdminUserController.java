@@ -1,5 +1,6 @@
 package dev.nithish.privacyvault.auth;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import dev.nithish.privacyvault.audit.AuditAction;
 import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.common.CurrentUser;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * FR-5.3: an admin finds a data subject by email (e.g. a request that arrived by mail) without the database ever
  * holding plaintext emails. POST, so the email travels in the body and not in a URL that ends up in access logs.
  */
+@Tag(name = "Admin: users", description = "Role management and user lookup for admins")
 @RestController
 @RequestMapping("/api/v1/admin/users")
 public class AdminUserController {

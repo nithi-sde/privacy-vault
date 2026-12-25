@@ -1,5 +1,7 @@
 package dev.nithish.privacyvault.auth.jwt;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.springframework.http.CacheControl;
@@ -9,6 +11,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** FR-1.6: public signing keys so any verifier can check our tokens. Public parts only. */
+@Tag(name = "Keys", description = "Public keys to verify access tokens")
+@SecurityRequirements // public, no token
 @RestController
 public class JwksController {
 
