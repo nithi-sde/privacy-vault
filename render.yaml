@@ -17,6 +17,10 @@ services:
         sync: false
       - key: REDIS_URL
         sync: false
+      - key: PV_JWT_PRIVATE_KEY
+        sync: false
+      - key: PV_JWT_PUBLIC_KEY
+        sync: false
       - key: PV_WEB_ORIGIN
         sync: false
       - key: PV_API_BASE_URL

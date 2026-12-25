@@ -22,6 +22,40 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    /** @PreAuthorize denials surface here (not in the filter chain). Must be 403, never a 500. */
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    ResponseEntity<Object> handleDenied(org.springframework.security.access.AccessDeniedException ex) {
+        return problem(HttpStatus.FORBIDDEN, "Forbidden", "You do not have access to this resource.");
+    }
+
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    ResponseEntity<Object> handleUnauthenticated(org.springframework.security.core.AuthenticationException ex) {
+        return problem(HttpStatus.UNAUTHORIZED, "Unauthorized", "Authentication is required.");
+    }
+
+    private ResponseEntity<Object> problem(HttpStatus status, String title, String detail) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, detail);
+        pd.setTitle(title);
+        addRequestId(pd);
+        return ResponseEntity.status(status).body(pd);
+    }
+
+    /** Same generic 401 for every refresh failure; the dead cookies are cleared so the browser stops sending them. */
+    @ExceptionHandler(dev.nithish.privacyvault.auth.InvalidRefreshTokenException.class)
+    ResponseEntity<Object> handleInvalidRefresh(dev.nithish.privacyvault.auth.InvalidRefreshTokenException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED,
+                "Authentication is required.");
+        pd.setTitle("Unauthorized");
+        addRequestId(pd);
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                        dev.nithish.privacyvault.auth.RefreshCookies.clearRefresh().toString())
+                .header(org.springframework.http.HttpHeaders.SET_COOKIE,
+                        dev.nithish.privacyvault.auth.RefreshCookies.clearCsrf().toString())
+                .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(pd);
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> handleUnexpected(Exception ex) {
         log.error("Unhandled exception", ex);

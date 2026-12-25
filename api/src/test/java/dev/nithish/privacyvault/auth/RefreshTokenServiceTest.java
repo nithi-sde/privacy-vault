@@ -1,0 +1,215 @@
+package dev.nithish.privacyvault.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/**
+ * No Spring, no DB, no Docker: the repository is an in-memory fake with the same claim/revoke semantics as
+ * the SQL updates. FR-1.4 (hash only) and FR-1.5 (rotation, reuse revokes the family).
+ */
+class RefreshTokenServiceTest {
+
+    static final Instant T0 = Instant.parse("2026-12-15T10:00:00Z");
+
+    final List<RefreshToken> db = new ArrayList<>();
+    final RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
+    final UserRepository users = mock(UserRepository.class);
+    final UUID userId = UUID.randomUUID();
+    final UUID sessionId = UUID.randomUUID();
+    Instant now = T0;
+    final Clock clock = new Clock() {
+        @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+        @Override public Instant instant() { return now; }
+    };
+    RefreshTokenService service;
+    ListAppender<ILoggingEvent> logs;
+
+    @BeforeEach
+    void setUp() {
+        when(repo.save(any())).thenAnswer(inv -> { db.add(inv.getArgument(0)); return inv.getArgument(0); });
+        when(repo.findByTokenHash(any())).thenAnswer(inv -> db.stream()
+                .filter(t -> t.getTokenHash().equals(inv.getArgument(0))).findFirst());
+        when(repo.markUsed(any(), any())).thenAnswer(inv -> {
+            RefreshToken t = byId(inv.getArgument(0));
+            if (t.getUsedAt() != null || t.getRevokedAt() != null) {
+                return 0;
+            }
+            ReflectionTestUtils.setField(t, "usedAt", inv.getArgument(1));
+            return 1;
+        });
+        when(repo.revokeFamily(any(), any())).thenAnswer(inv -> {
+            int n = 0;
+            for (RefreshToken t : db) {
+                if (t.getFamilyId().equals(inv.getArgument(0)) && t.getRevokedAt() == null) {
+                    ReflectionTestUtils.setField(t, "revokedAt", inv.getArgument(1));
+                    n++;
+                }
+            }
+            return n;
+        });
+        when(users.findById(userId)).thenReturn(Optional.of(
+                new UserAccount(userId, 42L, Role.PRIVACY_ADMIN, UserStatus.ACTIVE, T0)));
+        service = new RefreshTokenService(repo, users, clock);
+
+        logs = new ListAppender<>();
+        logs.start();
+        ((Logger) LoggerFactory.getLogger(RefreshTokenService.class)).addAppender(logs);
+    }
+
+    @AfterEach
+    void tearDown() {
+        ((Logger) LoggerFactory.getLogger(RefreshTokenService.class)).detachAppender(logs);
+    }
+
+    private RefreshToken byId(UUID id) {
+        return db.stream().filter(t -> t.getId().equals(id)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void issueStoresOnlyTheSha256HashOfA256BitToken() {
+        var issued = service.issue(userId, sessionId);
+
+        assertThat(issued.rawToken()).hasSize(43).matches("[A-Za-z0-9_-]+"); // 32 bytes, base64url
+        assertThat(db).hasSize(1);
+        var stored = db.get(0);
+        assertThat(stored.getTokenHash()).hasSize(64).isEqualTo(RefreshTokenService.hash(issued.rawToken()))
+                .isNotEqualTo(issued.rawToken());
+        assertThat(stored.getExpiresAt()).isEqualTo(T0.plus(Duration.ofDays(7)));
+        assertThat(issued.expiresAt()).isEqualTo(stored.getExpiresAt());
+        assertThat(db.toString() + stored.getTokenHash()).doesNotContain(issued.rawToken());
+    }
+
+    @Test
+    void tokensAreRandom() {
+        assertThat(service.issue(userId, sessionId).rawToken())
+                .isNotEqualTo(service.issue(userId, sessionId).rawToken());
+    }
+
+    @Test
+    void rotationChainsTheSameFamilyAndSessionAndReturnsRoleForTheNewAccessToken() {
+        var first = service.issue(userId, sessionId);
+
+        var rotation = service.rotate(first.rawToken());
+
+        assertThat(rotation.rawToken()).isNotEqualTo(first.rawToken());
+        assertThat(rotation.userId()).isEqualTo(userId);
+        assertThat(rotation.role()).isEqualTo(Role.PRIVACY_ADMIN);
+        assertThat(rotation.sessionId()).isEqualTo(sessionId);
+        assertThat(db).hasSize(2);
+        assertThat(db.get(1).getFamilyId()).isEqualTo(db.get(0).getFamilyId());
+        assertThat(db.get(1).getSessionId()).isEqualTo(sessionId);
+        assertThat(db.get(0).getUsedAt()).isEqualTo(T0);
+        assertThat(db.get(1).getUsedAt()).isNull();
+    }
+
+    @Test
+    void rotationNeverExtendsTheSevenDayAbsoluteLimit() {
+        var first = service.issue(userId, sessionId);
+        now = T0.plus(Duration.ofDays(3));
+
+        var rotation = service.rotate(first.rawToken());
+
+        assertThat(rotation.expiresAt()).isEqualTo(T0.plus(Duration.ofDays(7)));
+    }
+
+    @Test
+    void reusingARotatedTokenRevokesTheWholeFamilyIncludingTheNewestToken() {
+        var t1 = service.issue(userId, sessionId);
+        var t2 = service.rotate(t1.rawToken());
+        var t3 = service.rotate(t2.rawToken());
+
+        assertThatThrownBy(() -> service.rotate(t1.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+
+        assertThat(db).allSatisfy(t -> assertThat(t.getRevokedAt()).isNotNull());
+        // The legitimate holder of the newest token is logged out too: the attacker may hold a copy.
+        assertThatThrownBy(() -> service.rotate(t3.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void reuseWritesASecurityEventWithIdsOnly_neverTheTokenOrItsHash() {
+        var t1 = service.issue(userId, sessionId);
+        service.rotate(t1.rawToken());
+
+        assertThatThrownBy(() -> service.rotate(t1.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+
+        assertThat(logs.list).hasSize(1);
+        String line = logs.list.get(0).getFormattedMessage();
+        assertThat(line).contains("refresh_token_reuse").contains(userId.toString())
+                .contains(db.get(0).getFamilyId().toString())
+                .doesNotContain(t1.rawToken()).doesNotContain(RefreshTokenService.hash(t1.rawToken()));
+    }
+
+    @Test
+    void aParallelSecondUseOfTheSameTokenIsTreatedAsReuse() {
+        var t1 = service.issue(userId, sessionId);
+        // Another request claimed it between our read and our claim: the atomic update affects 0 rows.
+        org.mockito.Mockito.doReturn(0).when(repo).markUsed(any(), any());
+
+        assertThatThrownBy(() -> service.rotate(t1.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+
+        verify(repo).revokeFamily(db.get(0).getFamilyId(), T0);
+        assertThat(db).hasSize(1); // no successor was issued
+    }
+
+    @Test
+    void expiredTokenIsRejectedWithoutRevokingAnything() {
+        var t1 = service.issue(userId, sessionId);
+        now = T0.plus(Duration.ofDays(7));
+
+        assertThatThrownBy(() -> service.rotate(t1.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+
+        verify(repo, never()).revokeFamily(any(), any());
+        assertThat(db).hasSize(1);
+    }
+
+    @Test
+    void unknownTokenIsRejected() {
+        var unknown = "A".repeat(43);
+        assertThatThrownBy(() -> service.rotate(unknown)).isInstanceOf(InvalidRefreshTokenException.class);
+        assertThat(logs.list).isEmpty();
+    }
+
+    @Test
+    void malformedTokensAreRejectedBeforeTouchingTheDatabase() {
+        for (String bad : new String[] {null, "", "short", "A".repeat(44), "A".repeat(42) + "=", "A".repeat(42) + "'",
+                "A".repeat(41) + "' "}) {
+            assertThatThrownBy(() -> service.rotate(bad)).isInstanceOf(InvalidRefreshTokenException.class);
+        }
+        verifyNoInteractions(repo);
+    }
+
+    @Test
+    void tokenOfAMissingUserIsRejectedAndItsFamilyRevoked() {
+        var t1 = service.issue(userId, sessionId);
+        when(users.findById(userId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.rotate(t1.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+
+        assertThat(db).hasSize(1);
+        assertThat(db.get(0).getRevokedAt()).isNotNull();
+    }
+}

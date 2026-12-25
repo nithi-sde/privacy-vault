@@ -20,6 +20,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      # Testcontainers uses the Docker daemon preinstalled on ubuntu-latest.
+      # -Pci includes @Tag("integration") tests; Testcontainers uses the Docker
+      # daemon preinstalled on ubuntu-latest (local dev has no Docker).
       - name: Build and test
-        run: mvn -B verify
+        run: mvn -B -Pci verify

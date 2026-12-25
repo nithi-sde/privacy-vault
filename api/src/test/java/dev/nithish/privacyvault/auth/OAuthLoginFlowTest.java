@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.nithish.privacyvault.auth.jwt.JwtDecoderConfig;
+import dev.nithish.privacyvault.auth.jwt.TestJwtKeys;
+import dev.nithish.privacyvault.common.ClockConfig;
 import dev.nithish.privacyvault.common.SecurityConfig;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -15,11 +18,13 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** No database, no Docker, no network: checks the redirect we send the browser to GitHub (FR-1.1). */
 @WebMvcTest
-@Import({SecurityConfig.class, GithubOAuth2UserService.class})
+@Import({SecurityConfig.class, GithubOAuth2UserService.class, dev.nithish.privacyvault.auth.LoginSuccessHandler.class, JwtDecoderConfig.class, ClockConfig.class,
+        TestJwtKeys.Config.class, dev.nithish.privacyvault.auth.jwt.AccessTokenService.class})
 class OAuthLoginFlowTest {
 
     @Autowired MockMvc mvc;
     @MockitoBean UserProvisioningService provisioning;
+    @MockitoBean dev.nithish.privacyvault.auth.RefreshTokenService refreshTokens;
 
     private String authorizeLocation() throws Exception {
         return mvc.perform(get("/oauth2/authorization/github"))
