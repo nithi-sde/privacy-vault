@@ -22,10 +22,11 @@ class UserProvisioningServiceTest {
     static final Instant T2 = Instant.parse("2026-12-11T10:00:00Z");
 
     UserRepository repo = mock(UserRepository.class);
+    dev.nithish.privacyvault.crypto.DataKeyService keys = mock(dev.nithish.privacyvault.crypto.DataKeyService.class);
 
     UserProvisioningService serviceAt(Instant now) {
-        return new UserProvisioningService(repo, Clock.fixed(now, ZoneOffset.UTC),
-                TransactionOperations.withoutTransaction());
+        return new UserProvisioningService(repo, keys, new dev.nithish.privacyvault.crypto.EmailHmac(new byte[32]),
+                Clock.fixed(now, ZoneOffset.UTC), TransactionOperations.withoutTransaction());
     }
 
     @Test
@@ -68,5 +69,29 @@ class UserProvisioningServiceTest {
         assertThat(u).isSameAs(existing);
         verify(repo, times(2)).saveAndFlush(any(UserAccount.class));
         verify(repo, never()).delete(any());
+    }
+
+    // ---- Day 11: encrypted profile ---------------------------------------------------------------------
+
+    @Test
+    void loginCreatesTheDataKeyAndStoresProfileAsPiiValuesWithAnEmailHmac() {
+        when(repo.findByGithubId(9L)).thenReturn(Optional.empty());
+        when(repo.saveAndFlush(any(UserAccount.class))).thenAnswer(i -> i.getArgument(0));
+
+        UserAccount u = serviceAt(T1).loginGithubUser(9L,
+                new UserProvisioningService.GithubProfile(" Alice@Example.com ", "Alice Example"));
+
+        verify(keys).ensureKey(u.getId());
+        assertThat(u.getEmail().value()).isEqualTo("Alice@Example.com");
+        assertThat(u.getEmail().ownerId()).isEqualTo(u.getId());
+        assertThat(u.getName().value()).isEqualTo("Alice Example");
+        assertThat(u.getEmailHmac()).hasSize(64).isEqualTo(
+                new dev.nithish.privacyvault.crypto.EmailHmac(new byte[32]).ofEmail("alice@example.com"));
+    }
+
+    @Test
+    void profileToStringNeverShowsPii() {
+        assertThat(new UserProvisioningService.GithubProfile("alice@example.com", "Alice").toString())
+                .doesNotContain("alice").doesNotContain("Alice");
     }
 }

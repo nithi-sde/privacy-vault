@@ -27,7 +27,7 @@ spring:
             # "unset" lets the app boot without credentials (CI, tests); real login needs real values.
             client-id: ${GITHUB_CLIENT_ID:unset}
             client-secret: ${GITHUB_CLIENT_SECRET:unset}
-            scope: read:user   # least privilege; email scope is added when encryption lands (Day 11)
+            scope: read:user,user:email   # profile + primary verified email (stored encrypted, FR-1.2)
             redirect-uri: ${PV_API_BASE_URL:http://localhost:8080}/login/oauth2/code/{registrationId}
   jpa:
     hibernate:

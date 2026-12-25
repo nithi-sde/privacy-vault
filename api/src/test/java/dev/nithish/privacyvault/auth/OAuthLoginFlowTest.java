@@ -17,7 +17,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** No database, no Docker, no network: checks the redirect we send the browser to GitHub (FR-1.1). */
-@WebMvcTest
+@WebMvcTest(MeController.class) // the OAuth endpoints are filters; one controller is enough
 @Import({dev.nithish.privacyvault.support.SliceTestSupport.class, SecurityConfig.class, GithubOAuth2UserService.class, dev.nithish.privacyvault.auth.LoginSuccessHandler.class, JwtDecoderConfig.class, ClockConfig.class,
         TestJwtKeys.Config.class, dev.nithish.privacyvault.auth.jwt.AccessTokenService.class})
 class OAuthLoginFlowTest {

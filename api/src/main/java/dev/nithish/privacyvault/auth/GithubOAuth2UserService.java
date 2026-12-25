@@ -25,16 +25,18 @@ public class GithubOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
 
     private final OAuth2UserService<OAuth2UserRequest, OAuth2User> delegate;
     private final UserProvisioningService provisioning;
+    private final GithubEmailClient emails;
 
     @Autowired // two constructors: tell Spring which one to use (the other is for tests)
-    public GithubOAuth2UserService(UserProvisioningService provisioning) {
-        this(new DefaultOAuth2UserService(), provisioning);
+    public GithubOAuth2UserService(UserProvisioningService provisioning, GithubEmailClient emails) {
+        this(new DefaultOAuth2UserService(), provisioning, emails);
     }
 
     GithubOAuth2UserService(OAuth2UserService<OAuth2UserRequest, OAuth2User> delegate,
-            UserProvisioningService provisioning) {
+            UserProvisioningService provisioning, GithubEmailClient emails) {
         this.delegate = delegate;
         this.provisioning = provisioning;
+        this.emails = emails;
     }
 
     @Override
@@ -45,7 +47,12 @@ public class GithubOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
             // Generic message; nothing from the profile is logged or echoed.
             throw new OAuth2AuthenticationException(new OAuth2Error("invalid_user_info"));
         }
-        UserAccount user = provisioning.loginGithubUser(n.longValue());
+        // Email and name go straight into encrypted columns (FR-1.2); they are not kept in the principal.
+        String email = githubUser.getAttribute("email") instanceof String e && !e.isBlank() ? e
+                : emails.primaryVerifiedEmail(request.getAccessToken().getTokenValue()).orElse(null);
+        String name = githubUser.getAttribute("name") instanceof String nm ? nm : null;
+        UserAccount user = provisioning.loginGithubUser(n.longValue(),
+                new UserProvisioningService.GithubProfile(email, name));
         return new DefaultOAuth2User(
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())),
                 Map.of("id", n.longValue(), USER_ID, user.getId().toString()),
