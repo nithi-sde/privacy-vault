@@ -8,9 +8,17 @@ import org.springframework.stereotype.Component;
 public class DsarJobs {
 
     private final ExportService exports;
+    private final ErasureService erasure;
 
-    public DsarJobs(ExportService exports) {
+    public DsarJobs(ExportService exports, ErasureService erasure) {
         this.exports = exports;
+        this.erasure = erasure;
+    }
+
+    /** FR-6.5: deletions whose 7-day grace period is over. Every 10 minutes is plenty for a 7-day window. */
+    @Scheduled(fixedDelayString = "${pv.jobs.erasure-delay:PT10M}", initialDelayString = "PT1M")
+    public void executeDeletions() {
+        erasure.executeDue();
     }
 
     @Scheduled(fixedDelayString = "${pv.jobs.export-delay:PT1M}", initialDelayString = "PT30S")

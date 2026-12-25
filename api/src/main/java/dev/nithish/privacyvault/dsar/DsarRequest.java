@@ -88,6 +88,11 @@ public class DsarRequest {
         }
     }
 
+    /** Erasure: the request record stays, but no longer points at the (deleted) person. */
+    public void detachSubject() {
+        this.userId = null;
+    }
+
     public void reject(String reason, Instant now) {
         moveTo(DsarStatus.REJECTED, now);
         this.reason = reason;
