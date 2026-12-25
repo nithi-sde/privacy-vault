@@ -14,7 +14,9 @@ class SessionServiceTest {
 
     final InMemorySessionStore store = new InMemorySessionStore();
     final MutableClock clock = new MutableClock();
-    final SessionService sessions = new SessionService(store, clock);
+    final dev.nithish.privacyvault.auth.RefreshTokenRepository refreshTokens =
+            org.mockito.Mockito.mock(dev.nithish.privacyvault.auth.RefreshTokenRepository.class);
+    final SessionService sessions = new SessionService(store, refreshTokens, clock);
     final UUID user = UUID.randomUUID();
 
     @Test
@@ -88,5 +90,63 @@ class SessionServiceTest {
         assertThat(SessionService.ttl(fresh, now)).isEqualTo(Duration.ofMinutes(30));
         assertThat(SessionService.ttl(fresh, now.plus(Duration.ofDays(7)).minusSeconds(120)))
                 .isEqualTo(Duration.ofSeconds(120));
+    }
+
+    // ---- Day 8: list, revoke one, revoke all, cap of 5 ------------------------------------------------
+
+    @Test
+    void listShowsOnlyLiveOwnSessionsNewestFirstAndPrunesDeadEntries() {
+        var a = sessions.create(user, "d1", "ip");
+        clock.advance(Duration.ofSeconds(1));
+        var b = sessions.create(user, "d2", "ip");
+        sessions.create(UUID.randomUUID(), "other user", "ip");
+        store.index.get(user).add(UUID.randomUUID()); // dangling id (session expired in Redis)
+
+        assertThat(sessions.list(user)).extracting(SessionInfo::id).containsExactly(b.id(), a.id());
+        assertThat(store.index.get(user)).hasSize(2);
+    }
+
+    @Test
+    void revokeOnlyWorksOnOwnSessionsAndAlsoRevokesItsRefreshTokens() {
+        var mine = sessions.create(user, "d", "ip");
+        var theirs = sessions.create(UUID.randomUUID(), "d", "ip");
+
+        assertThat(sessions.revoke(user, theirs.id())).isFalse();
+        assertThat(store.sessions).containsKey(theirs.id());
+
+        assertThat(sessions.revoke(user, mine.id())).isTrue();
+        assertThat(store.sessions).doesNotContainKey(mine.id());
+        org.mockito.Mockito.verify(refreshTokens).revokeSession(org.mockito.ArgumentMatchers.eq(mine.id()),
+                org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void revokeAllEndsEverySessionOfTheUserOnly() {
+        sessions.create(user, "d", "ip");
+        sessions.create(user, "d", "ip");
+        var other = sessions.create(UUID.randomUUID(), "d", "ip");
+
+        assertThat(sessions.revokeAll(user)).isEqualTo(2);
+        assertThat(sessions.list(user)).isEmpty();
+        assertThat(store.sessions).containsOnlyKeys(other.id());
+        org.mockito.Mockito.verify(refreshTokens).revokeUser(org.mockito.ArgumentMatchers.eq(user),
+                org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void sixthLoginRevokesTheOldestSession() {
+        var first = sessions.create(user, "first", "ip");
+        for (int i = 0; i < 4; i++) {
+            clock.advance(Duration.ofSeconds(1));
+            sessions.create(user, "d" + i, "ip");
+        }
+        assertThat(sessions.list(user)).hasSize(5);
+
+        clock.advance(Duration.ofSeconds(1));
+        var sixth = sessions.create(user, "sixth", "ip");
+
+        var live = sessions.list(user);
+        assertThat(live).hasSize(5).extracting(SessionInfo::id).contains(sixth.id()).doesNotContain(first.id());
+        assertThat(sessions.validate(first.id(), user)).isEmpty();
     }
 }

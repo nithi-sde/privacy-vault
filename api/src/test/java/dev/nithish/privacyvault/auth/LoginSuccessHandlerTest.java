@@ -33,7 +33,8 @@ class LoginSuccessHandlerTest {
         when(refreshTokens.issue(eq(userId), any())).thenReturn(
                 new RefreshTokenService.Issued("T".repeat(43), NOW.plusSeconds(7 * 24 * 3600)));
         var store = new dev.nithish.privacyvault.support.InMemorySessionStore();
-        var sessions = new dev.nithish.privacyvault.session.SessionService(store, Clock.fixed(NOW, ZoneOffset.UTC));
+        var sessions = new dev.nithish.privacyvault.session.SessionService(store,
+                mock(RefreshTokenRepository.class), Clock.fixed(NOW, ZoneOffset.UTC));
         var handler = new LoginSuccessHandler(refreshTokens, sessions, Clock.fixed(NOW, ZoneOffset.UTC),
                 "https://app.example");
 

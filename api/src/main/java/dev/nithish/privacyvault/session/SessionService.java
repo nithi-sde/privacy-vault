@@ -2,7 +2,11 @@ package dev.nithish.privacyvault.session;
 
 import java.time.Clock;
 import java.time.Duration;
+import dev.nithish.privacyvault.auth.RefreshTokenRepository;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -22,18 +26,28 @@ public class SessionService {
     public static final Duration ABSOLUTE_TIMEOUT = Duration.ofDays(7);
     /** last_seen is rewritten at most once a minute: saves a Redis write per request (Upstash quota). */
     static final Duration TOUCH_INTERVAL = Duration.ofSeconds(60);
+    /** FR-2.4: the 6th login revokes the oldest session. */
+    public static final int MAX_SESSIONS = 5;
 
     private final SessionStore store;
+    private final RefreshTokenRepository refreshTokens;
     private final Clock clock;
 
-    public SessionService(SessionStore store, Clock clock) {
+    public SessionService(SessionStore store, RefreshTokenRepository refreshTokens, Clock clock) {
         this.store = store;
+        this.refreshTokens = refreshTokens;
         this.clock = clock;
     }
 
-    /** Called on successful GitHub login. */
+    /** Called on successful GitHub login. Enforces the 5-session cap by revoking the oldest (FR-2.4). */
     public SessionInfo create(UUID userId, String device, String ipTrunc) {
         Instant now = clock.instant();
+        List<SessionInfo> live = new ArrayList<>(list(userId));
+        live.sort(Comparator.comparing(SessionInfo::createdAt));
+        while (live.size() >= MAX_SESSIONS) {
+            SessionInfo oldest = live.remove(0);
+            revokeInternal(oldest);
+        }
         var session = new SessionInfo(UUID.randomUUID(), userId, device, ipTrunc, now, now,
                 now.plus(ABSOLUTE_TIMEOUT), null);
         store.save(session, ttl(session, now));
@@ -63,6 +77,53 @@ public class SessionService {
             store.save(s, ttl(s, now));
         }
         return Optional.of(s);
+    }
+
+    /** FR-2.3: the user's live sessions, newest first. Expired or dangling index entries are cleaned up. */
+    public List<SessionInfo> list(UUID userId) {
+        Instant now = clock.instant();
+        List<SessionInfo> out = new ArrayList<>();
+        for (UUID id : store.sessionIdsOf(userId)) {
+            Optional<SessionInfo> s = store.find(id);
+            if (s.isEmpty() || !s.get().userId().equals(userId)) {
+                store.delete(id, userId); // index entry whose session already expired in Redis
+            } else if (isExpired(s.get(), now)) {
+                store.delete(id, userId);
+            } else {
+                out.add(s.get());
+            }
+        }
+        out.sort(Comparator.comparing(SessionInfo::createdAt).reversed());
+        return out;
+    }
+
+    /**
+     * FR-2.3: revoke one of the caller's own sessions. Returns false if it does not exist or belongs to
+     * someone else; the controller turns both into the same 404 so session ids cannot be probed.
+     */
+    public boolean revoke(UUID userId, UUID sessionId) {
+        Optional<SessionInfo> s = store.find(sessionId);
+        if (s.isEmpty() || !s.get().userId().equals(userId)) {
+            return false;
+        }
+        revokeInternal(s.get());
+        return true;
+    }
+
+    /** FR-2.3: log out everywhere, the current session included. Returns how many sessions were ended. */
+    public int revokeAll(UUID userId) {
+        int n = 0;
+        for (UUID id : store.sessionIdsOf(userId)) {
+            store.delete(id, userId);
+            n++;
+        }
+        refreshTokens.revokeUser(userId, clock.instant());
+        return n;
+    }
+
+    private void revokeInternal(SessionInfo s) {
+        store.delete(s.id(), s.userId());
+        refreshTokens.revokeSession(s.id(), clock.instant());
     }
 
     /** Logout of one session (its refresh-token family is revoked by the caller). */
