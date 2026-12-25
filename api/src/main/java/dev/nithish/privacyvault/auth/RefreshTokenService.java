@@ -9,8 +9,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import dev.nithish.privacyvault.session.SessionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -41,14 +43,21 @@ public class RefreshTokenService {
     public record Rotation(String rawToken, Instant expiresAt, UUID userId, Role role, UUID sessionId) {
     }
 
+    /** Who was logged out, so the caller can end the matching session. */
+    public record Revoked(UUID userId, UUID sessionId) {
+    }
+
     private final RefreshTokenRepository tokens;
     private final UserRepository users;
+    private final SessionService sessions;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
-    public RefreshTokenService(RefreshTokenRepository tokens, UserRepository users, Clock clock) {
+    public RefreshTokenService(RefreshTokenRepository tokens, UserRepository users, SessionService sessions,
+            Clock clock) {
         this.tokens = tokens;
         this.users = users;
+        this.sessions = sessions;
         this.clock = clock;
     }
 
@@ -86,9 +95,31 @@ public class RefreshTokenService {
             tokens.revokeFamily(current.getFamilyId(), now);
             throw new InvalidRefreshTokenException();
         }
+        // The session must still be alive (not logged out, revoked, idle 30 min or older than 7 days).
+        // Validating also counts the refresh as activity, which keeps an open tab's session from idling out.
+        if (sessions.validate(current.getSessionId(), user.getId()).isEmpty()) {
+            tokens.revokeFamily(current.getFamilyId(), now);
+            throw new InvalidRefreshTokenException();
+        }
         Issued next = store(current.getUserId(), current.getFamilyId(), current.getSessionId(), now,
                 current.getExpiresAt());
         return new Rotation(next.rawToken(), next.expiresAt(), user.getId(), user.getRole(), current.getSessionId());
+    }
+
+    /**
+     * Logout (Day 6). Revokes the whole family of the presented token, whether it is current, already used or
+     * expired: logging out must always work. Unknown or malformed tokens are ignored (logout is idempotent and
+     * must not tell a caller whether a token exists).
+     */
+    @Transactional
+    public Optional<Revoked> revoke(String rawToken) {
+        if (rawToken == null || !WELL_FORMED.matcher(rawToken).matches()) {
+            return Optional.empty();
+        }
+        return tokens.findByTokenHash(hash(rawToken)).map(t -> {
+            tokens.revokeFamily(t.getFamilyId(), clock.instant());
+            return new Revoked(t.getUserId(), t.getSessionId());
+        });
     }
 
     private Issued store(UUID userId, UUID familyId, UUID sessionId, Instant now, Instant expiresAt) {

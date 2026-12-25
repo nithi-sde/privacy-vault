@@ -14,7 +14,21 @@
   <properties>
     <java.version>21</java.version>
     <test.excluded.groups>integration</test.excluded.groups>
+    <!-- How @Tag("integration") tests get Postgres/Redis: testcontainers (CI) or embedded (local, no Docker) -->
+    <pv.it.mode>testcontainers</pv.it.mode>
   </properties>
+  <dependencyManagement>
+    <dependencies>
+      <!-- PostgreSQL 16 binaries for the embedded (no-Docker) integration-test mode -->
+      <dependency>
+        <groupId>io.zonky.test.postgres</groupId>
+        <artifactId>embedded-postgres-binaries-bom</artifactId>
+        <version>16.4.0</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
@@ -33,6 +47,10 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-testcontainers</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.testcontainers</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.testcontainers</groupId><artifactId>postgresql</artifactId><scope>test</scope></dependency>
+    <!-- Local integration tests without Docker (mvn -Plocal-it verify). CI keeps using Testcontainers. -->
+    <dependency><groupId>io.zonky.test</groupId><artifactId>embedded-postgres</artifactId><version>2.1.0</version><scope>test</scope></dependency>
+    <dependency><groupId>com.github.codemonstur</groupId><artifactId>embedded-redis</artifactId><version>1.4.3</version><scope>test</scope>
+      <exclusions><exclusion><groupId>redis.clients</groupId><artifactId>jedis</artifactId></exclusion></exclusions></dependency>
   </dependencies>
   <build>
     <plugins>
@@ -43,6 +61,9 @@
         <configuration>
           <!-- Docker-dependent tests are skipped locally; CI runs them with -Pci -->
           <excludedGroups>${test.excluded.groups}</excludedGroups>
+          <systemPropertyVariables>
+            <pv.it.mode>${pv.it.mode}</pv.it.mode>
+          </systemPropertyVariables>
         </configuration>
       </plugin>
     </plugins>
@@ -51,6 +72,14 @@
     <profile>
       <id>ci</id>
       <properties><test.excluded.groups>none</test.excluded.groups></properties>
+    </profile>
+    <profile>
+      <!-- Runs the integration tests on this machine with embedded Postgres 16 + Redis (no Docker needed). -->
+      <id>local-it</id>
+      <properties>
+        <test.excluded.groups>none</test.excluded.groups>
+        <pv.it.mode>embedded</pv.it.mode>
+      </properties>
     </profile>
   </profiles>
 </project>

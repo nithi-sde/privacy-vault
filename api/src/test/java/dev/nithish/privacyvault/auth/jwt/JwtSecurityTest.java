@@ -40,7 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** No DB, no Docker. Proves the resource server accepts only well-formed tokens signed by our key. */
 @WebMvcTest({MeController.class, JwksController.class, JwtSecurityTest.AdminProbe.class})
-@Import({SecurityConfig.class, GithubOAuth2UserService.class, dev.nithish.privacyvault.auth.LoginSuccessHandler.class, JwtDecoderConfig.class, ClockConfig.class,
+@Import({dev.nithish.privacyvault.support.SliceTestSupport.class, SecurityConfig.class, GithubOAuth2UserService.class, dev.nithish.privacyvault.auth.LoginSuccessHandler.class, JwtDecoderConfig.class, ClockConfig.class,
         TestJwtKeys.Config.class, AccessTokenService.class, JwtSecurityTest.AdminProbe.class})
 class JwtSecurityTest {
 

@@ -1,6 +1,7 @@
 package dev.nithish.privacyvault.auth;
 
 import dev.nithish.privacyvault.auth.jwt.AccessTokenService;
+import dev.nithish.privacyvault.session.SessionService;
 import java.time.Clock;
 import java.time.Duration;
 import org.springframework.http.CacheControl;
@@ -23,11 +24,14 @@ public class AuthController {
 
     private final RefreshTokenService refreshTokens;
     private final AccessTokenService accessTokens;
+    private final SessionService sessions;
     private final Clock clock;
 
-    public AuthController(RefreshTokenService refreshTokens, AccessTokenService accessTokens, Clock clock) {
+    public AuthController(RefreshTokenService refreshTokens, AccessTokenService accessTokens,
+            SessionService sessions, Clock clock) {
         this.refreshTokens = refreshTokens;
         this.accessTokens = accessTokens;
+        this.sessions = sessions;
         this.clock = clock;
     }
 
@@ -44,5 +48,21 @@ public class AuthController {
                 .header(HttpHeaders.SET_COOKIE, RefreshCookies.refresh(next.rawToken(), remaining).toString())
                 .header(HttpHeaders.SET_COOKIE, RefreshCookies.csrf(RefreshCookies.newCsrfToken(), remaining).toString())
                 .body(new TokenResponse(access.token(), "Bearer", access.expiresInSeconds()));
+    }
+
+    /**
+     * Day 6. Cookie-authenticated like /refresh (so CSRF-guarded), and always succeeds: whatever the state of the
+     * token, the browser ends up without cookies and the token family is dead.
+     */
+    @PostMapping("/logout")
+    @PreAuthorize("permitAll()")
+    ResponseEntity<Void> logout(
+            @CookieValue(name = RefreshCookies.REFRESH, required = false) String refreshToken) {
+        refreshTokens.revoke(refreshToken).ifPresent(r -> sessions.end(r.sessionId(), r.userId()));
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, RefreshCookies.clearRefresh().toString())
+                .header(HttpHeaders.SET_COOKIE, RefreshCookies.clearCsrf().toString())
+                .build();
     }
 }

@@ -4,6 +4,8 @@ import dev.nithish.privacyvault.auth.CsrfDoubleSubmitFilter;
 import dev.nithish.privacyvault.auth.GithubOAuth2UserService;
 import dev.nithish.privacyvault.auth.LoginSuccessHandler;
 import dev.nithish.privacyvault.auth.RefreshCookies;
+import dev.nithish.privacyvault.session.SessionCheckFilter;
+import dev.nithish.privacyvault.session.SessionService;
 import java.util.List;
 import java.util.Set;
 import org.springframework.http.HttpMethod;
@@ -48,6 +50,7 @@ public class SecurityConfig {
             GithubOAuth2UserService githubUsers,
             JwtAuthenticationConverter jwtConverter,
             LoginSuccessHandler loginSuccessHandler,
+            SessionService sessions,
             @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin) throws Exception {
         http
             // Spring's own CSRF is off on purpose: API calls authenticate with a bearer header (not attached
@@ -57,10 +60,13 @@ public class SecurityConfig {
             .addFilterBefore(new CsrfDoubleSubmitFilter(
                     Set.of(RefreshCookies.AUTH_PATH + "/refresh", RefreshCookies.AUTH_PATH + "/logout")),
                     BearerTokenAuthenticationFilter.class)
+            // FR-2.2: a valid JWT is not enough; its session (sid) must still exist in Redis.
+            .addFilterAfter(new SessionCheckFilter(sessions), BearerTokenAuthenticationFilter.class)
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/actuator/health", "/.well-known/jwks.json").permitAll()
                 // The refresh cookie is the credential here (CSRF filter + token rotation protect it).
-                .requestMatchers(HttpMethod.POST, RefreshCookies.AUTH_PATH + "/refresh").permitAll()
+                .requestMatchers(HttpMethod.POST, RefreshCookies.AUTH_PATH + "/refresh",
+                        RefreshCookies.AUTH_PATH + "/logout").permitAll()
                 // API: must carry a valid token; the role rule is the @PreAuthorize on each handler
                 // (EndpointAuthorizationTest fails the build if one is missing). Anything else: denied.
                 .requestMatchers("/api/v1/**").authenticated()

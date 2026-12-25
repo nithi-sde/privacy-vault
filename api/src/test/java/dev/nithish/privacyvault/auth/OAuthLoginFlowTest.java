@@ -18,7 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** No database, no Docker, no network: checks the redirect we send the browser to GitHub (FR-1.1). */
 @WebMvcTest
-@Import({SecurityConfig.class, GithubOAuth2UserService.class, dev.nithish.privacyvault.auth.LoginSuccessHandler.class, JwtDecoderConfig.class, ClockConfig.class,
+@Import({dev.nithish.privacyvault.support.SliceTestSupport.class, SecurityConfig.class, GithubOAuth2UserService.class, dev.nithish.privacyvault.auth.LoginSuccessHandler.class, JwtDecoderConfig.class, ClockConfig.class,
         TestJwtKeys.Config.class, dev.nithish.privacyvault.auth.jwt.AccessTokenService.class})
 class OAuthLoginFlowTest {
 

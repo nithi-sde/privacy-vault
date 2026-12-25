@@ -33,7 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** No DB, no Docker. Cookie attributes, CSRF double-submit, generic 401s and CORS (FR-1.4, 1.5, rules 2, 9). */
 @WebMvcTest({AuthController.class, MeController.class})
-@Import({SecurityConfig.class, GithubOAuth2UserService.class, LoginSuccessHandler.class, JwtDecoderConfig.class,
+@Import({dev.nithish.privacyvault.support.SliceTestSupport.class, SecurityConfig.class, GithubOAuth2UserService.class, LoginSuccessHandler.class, JwtDecoderConfig.class,
         ClockConfig.class, TestJwtKeys.Config.class, AccessTokenService.class})
 class AuthControllerTest {
 
@@ -148,6 +148,37 @@ class AuthControllerTest {
     void refreshOnlyAcceptsPost() throws Exception {
         mvc.perform(get("/api/v1/auth/refresh")).andExpect(status().is4xxClientError());
         verifyNoInteractions(refreshTokens);
+    }
+
+    // ---- logout (Day 6) --------------------------------------------------------------------------------
+
+    @Test
+    void logoutWithoutCsrfIs403AndRevokesNothing() throws Exception {
+        mvc.perform(post("/api/v1/auth/logout").cookie(new Cookie(RefreshCookies.REFRESH, RAW)))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void logoutRevokesTheFamilyAndClearsBothCookies() throws Exception {
+        var result = mvc.perform(post("/api/v1/auth/logout")
+                        .cookie(new Cookie(RefreshCookies.REFRESH, RAW), new Cookie(RefreshCookies.CSRF, CSRF))
+                        .header(RefreshCookies.CSRF_HEADER, CSRF))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andReturn();
+        verify(refreshTokens).revoke(RAW);
+        List<String> cookies = result.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
+        assertThat(cookies).hasSize(2).allSatisfy(c -> assertThat(c).contains("Max-Age=0"));
+    }
+
+    @Test
+    void logoutWithoutARefreshCookieStillSucceeds() throws Exception {
+        mvc.perform(post("/api/v1/auth/logout")
+                        .cookie(new Cookie(RefreshCookies.CSRF, CSRF))
+                        .header(RefreshCookies.CSRF_HEADER, CSRF))
+                .andExpect(status().isNoContent());
+        verify(refreshTokens).revoke(null);
     }
 
     // ---- CORS ---------------------------------------------------------------------------------------

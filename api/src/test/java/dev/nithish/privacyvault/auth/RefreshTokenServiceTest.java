@@ -37,6 +37,8 @@ class RefreshTokenServiceTest {
     final List<RefreshToken> db = new ArrayList<>();
     final RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
     final UserRepository users = mock(UserRepository.class);
+    final dev.nithish.privacyvault.session.SessionService sessions =
+            mock(dev.nithish.privacyvault.session.SessionService.class);
     final UUID userId = UUID.randomUUID();
     final UUID sessionId = UUID.randomUUID();
     Instant now = T0;
@@ -73,7 +75,10 @@ class RefreshTokenServiceTest {
         });
         when(users.findById(userId)).thenReturn(Optional.of(
                 new UserAccount(userId, 42L, Role.PRIVACY_ADMIN, UserStatus.ACTIVE, T0)));
-        service = new RefreshTokenService(repo, users, clock);
+        when(sessions.validate(any(), any())).thenAnswer(inv -> java.util.Optional.of(
+                new dev.nithish.privacyvault.session.SessionInfo(inv.getArgument(0), inv.getArgument(1), "d", "ip",
+                        T0, T0, T0.plus(Duration.ofDays(7)), null)));
+        service = new RefreshTokenService(repo, users, sessions, clock);
 
         logs = new ListAppender<>();
         logs.start();
@@ -211,5 +216,70 @@ class RefreshTokenServiceTest {
 
         assertThat(db).hasSize(1);
         assertThat(db.get(0).getRevokedAt()).isNotNull();
+    }
+
+    // ---- Day 6: logout + forged / expired / reused tokens ------------------------------------------
+
+    @Test
+    void logoutRevokesTheFamilySoNeitherTheCurrentNorAnOldTokenWorksAfterwards() {
+        var first = service.issue(userId, sessionId);
+        var second = service.rotate(first.rawToken());
+
+        var revoked = service.revoke(second.rawToken());
+
+        assertThat(revoked).contains(new RefreshTokenService.Revoked(userId, sessionId));
+        assertThat(db).allSatisfy(t -> assertThat(t.getRevokedAt()).isEqualTo(T0));
+        assertThatThrownBy(() -> service.rotate(second.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void logoutWorksWithAnExpiredToken() {
+        var first = service.issue(userId, sessionId);
+        now = T0.plus(Duration.ofDays(8));
+
+        assertThat(service.revoke(first.rawToken())).isPresent();
+        assertThat(db.get(0).getRevokedAt()).isNotNull();
+    }
+
+    @Test
+    void logoutWithUnknownOrMalformedTokensIsANoOp() {
+        service.issue(userId, sessionId);
+
+        assertThat(service.revoke(null)).isEmpty();
+        assertThat(service.revoke("not a token")).isEmpty();
+        assertThat(service.revoke("A".repeat(43))).isEmpty(); // well-formed but forged
+        assertThat(db.get(0).getRevokedAt()).isNull();
+    }
+
+    @Test
+    void aForgedButWellFormedTokenNeverRevokesSomeoneElsesFamily() {
+        var real = service.issue(userId, sessionId);
+        String forged = real.rawToken().substring(0, 42) + (real.rawToken().endsWith("A") ? "B" : "A");
+
+        assertThatThrownBy(() -> service.rotate(forged)).isInstanceOf(InvalidRefreshTokenException.class);
+        assertThat(db.get(0).getRevokedAt()).isNull();
+        assertThat(service.rotate(real.rawToken()).userId()).isEqualTo(userId);
+    }
+
+    @Test
+    void replayAfterExpiryIsStillTreatedAsReuseAndRevokes() {
+        var first = service.issue(userId, sessionId);
+        service.rotate(first.rawToken());
+        now = T0.plus(Duration.ofDays(8));
+
+        assertThatThrownBy(() -> service.rotate(first.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+        assertThat(db).allSatisfy(t -> assertThat(t.getRevokedAt()).isNotNull());
+    }
+
+    // ---- Day 7: the refresh needs a live session ----------------------------------------------------
+
+    @Test
+    void refreshOfALoggedOutRevokedOrTimedOutSessionFailsAndKillsTheFamily() {
+        var first = service.issue(userId, sessionId);
+        when(sessions.validate(sessionId, userId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.rotate(first.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+        assertThat(db).hasSize(1); // no successor issued
+        assertThat(db.get(0).getRevokedAt()).isEqualTo(T0);
     }
 }

@@ -1,6 +1,10 @@
 server:
   port: ${PORT:8080}   # Render injects PORT
   shutdown: graceful
+  # Render terminates TLS at its proxy and sends X-Forwarded-For. "native" makes Tomcat's RemoteIpValve use it,
+  # but only when the request comes from an internal (private-range) proxy address, so clients cannot spoof
+  # their IP for rate limiting by sending the header themselves.
+  forward-headers-strategy: native
 logging:
   structured:
     format:

@@ -4,42 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
-@Tag("integration") // needs Docker; excluded locally, run in CI with -Pci
-@SpringBootTest
-@AutoConfigureMockMvc
-@Testcontainers
-class PrivacyVaultApplicationTests {
-
-    @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16");
-
-    @Container
-    static GenericContainer<?> redis = new GenericContainer<>("redis:7").withExposedPorts(6379);
-
-    @DynamicPropertySource
-    static void props(DynamicPropertyRegistry r) {
-        r.add("DATABASE_URL", postgres::getJdbcUrl);
-        r.add("DATABASE_USER", postgres::getUsername);
-        r.add("DATABASE_PASSWORD", postgres::getPassword);
-        var keys = dev.nithish.privacyvault.auth.jwt.TestJwtKeys.newPair();
-        r.add("PV_JWT_PRIVATE_KEY", () -> java.util.Base64.getEncoder().encodeToString(keys.getPrivate().getEncoded()));
-        r.add("PV_JWT_PUBLIC_KEY", () -> java.util.Base64.getEncoder().encodeToString(keys.getPublic().getEncoded()));
-        r.add("REDIS_URL", () -> "redis://" + redis.getHost() + ":" + redis.getMappedPort(6379));
-    }
+class PrivacyVaultApplicationTests extends dev.nithish.privacyvault.support.IntegrationTestSupport {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -64,11 +34,13 @@ class PrivacyVaultApplicationTests {
     }
 
     @Autowired dev.nithish.privacyvault.auth.RefreshTokenService refreshTokens;
+    @Autowired dev.nithish.privacyvault.session.SessionService sessions;
 
     @Test
     void reuseOfARotatedRefreshTokenRevokesTheFamilyAndTheRevocationIsCommitted() {
         var user = provisioning.loginGithubUser(987654L);
-        var first = refreshTokens.issue(user.getId(), java.util.UUID.randomUUID());
+        var session = sessions.create(user.getId(), "Test", "127.0.0.0");
+        var first = refreshTokens.issue(user.getId(), session.id());
         var second = refreshTokens.rotate(first.rawToken());
 
         // Replay of the first token: rejected, and (noRollbackFor) the family revocation must persist.

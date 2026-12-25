@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
+import dev.nithish.privacyvault.common.ClientIp;
+import dev.nithish.privacyvault.session.DeviceLabel;
+import dev.nithish.privacyvault.session.SessionService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.Authentication;
@@ -22,12 +25,14 @@ import org.springframework.stereotype.Component;
 public class LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     private final RefreshTokenService refreshTokens;
+    private final SessionService sessions;
     private final Clock clock;
     private final String webOrigin;
 
-    public LoginSuccessHandler(RefreshTokenService refreshTokens, Clock clock,
+    public LoginSuccessHandler(RefreshTokenService refreshTokens, SessionService sessions, Clock clock,
             @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin) {
         this.refreshTokens = refreshTokens;
+        this.sessions = sessions;
         this.clock = clock;
         this.webOrigin = webOrigin;
     }
@@ -38,7 +43,10 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
         var principal = (OAuth2User) authentication.getPrincipal();
         UUID userId = UUID.fromString(principal.getAttribute(GithubOAuth2UserService.USER_ID));
 
-        var issued = refreshTokens.issue(userId, UUID.randomUUID());
+        // FR-2.1: server-side session; its id becomes the sid claim of every access token of this login.
+        var pvSession = sessions.create(userId, DeviceLabel.from(request.getHeader(HttpHeaders.USER_AGENT)),
+                ClientIp.truncated(request));
+        var issued = refreshTokens.issue(userId, pvSession.id());
         Duration maxAge = Duration.between(clock.instant(), issued.expiresAt());
         response.addHeader(HttpHeaders.SET_COOKIE, RefreshCookies.refresh(issued.rawToken(), maxAge).toString());
         response.addHeader(HttpHeaders.SET_COOKIE,
@@ -46,9 +54,9 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
 
         // The login session only carried OAuth state; drop it so no server session outlives the login.
-        var session = request.getSession(false);
-        if (session != null) {
-            session.invalidate();
+        var httpSession = request.getSession(false);
+        if (httpSession != null) {
+            httpSession.invalidate();
         }
         response.sendRedirect(webOrigin + "/");
     }
