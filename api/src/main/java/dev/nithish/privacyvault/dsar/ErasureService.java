@@ -17,9 +17,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * FR-6.5 / FR-5.5 right to erasure, executed when the 7-day grace period of a VERIFIED deletion request is over:
  *
- *   1. revoke every session and refresh token (Redis + DB): the user is logged out everywhere at once
- *   2. in ONE transaction: crypto-shred the data key, delete the user's rows, write a tombstone (no PII),
+ *   1. in ONE transaction: crypto-shred the data key, delete the user's rows, write a tombstone (no PII),
  *      mark the request COMPLETED. Either all of it happens or none of it.
+ *   2. after commit: revoke every session (Redis), so the user is logged out everywhere at once. Done after the
+ *      commit so that a user whose last-second cancel wins the race is not logged out for nothing. If Redis fails
+ *      here, the leftover session points at an account that no longer exists and idles out within 30 minutes.
  *
  * Crypto-shredding first means that even copies we cannot delete (database backups, the encrypted export ZIP)
  * become unreadable. The DSAR row itself stays (user_id nulled) as the record that the request was honoured.
@@ -77,8 +79,6 @@ public class ErasureService {
         if (pending.getStatus() != DsarStatus.VERIFIED || userId == null) {
             return false;
         }
-        sessions.revokeAll(userId); // Redis is outside the DB transaction; revoking first is safe if step 2 fails
-
         Boolean done = tx.execute(status -> {
             var r = requests.findById(requestId).orElseThrow(DsarNotFoundException::new);
             if (r.getStatus() != DsarStatus.VERIFIED) {
@@ -103,6 +103,14 @@ public class ErasureService {
                     requestId, ref, Timestamp.from(now));
             return true;
         });
-        return Boolean.TRUE.equals(done);
+        if (Boolean.TRUE.equals(done)) {
+            try {
+                sessions.revokeAll(userId);
+            } catch (RuntimeException e) {
+                log.error("Erasure of request {} committed but session revocation failed", requestId, e);
+            }
+            return true;
+        }
+        return false;
     }
 }
