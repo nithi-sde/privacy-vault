@@ -1,5 +1,8 @@
 package dev.nithish.privacyvault.common;
 
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditResult;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.auth.CsrfDoubleSubmitFilter;
 import dev.nithish.privacyvault.auth.GithubOAuth2UserService;
 import dev.nithish.privacyvault.auth.LoginSuccessHandler;
@@ -51,6 +54,7 @@ public class SecurityConfig {
             JwtAuthenticationConverter jwtConverter,
             LoginSuccessHandler loginSuccessHandler,
             SessionService sessions,
+            AuditService audit,
             @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin) throws Exception {
         http
             // Spring's own CSRF is off on purpose: API calls authenticate with a bearer header (not attached
@@ -81,7 +85,10 @@ public class SecurityConfig {
                 .authorizationEndpoint(ae -> ae.authorizationRequestResolver(resolver))
                 .userInfoEndpoint(u -> u.userService(githubUsers))
                 .successHandler(loginSuccessHandler)
-                .failureHandler((req, res, ex) -> res.sendRedirect(webOrigin + "/?error=login_failed")));
+                .failureHandler((req, res, ex) -> {
+                    audit.recordIndependent(AuditAction.LOGIN_FAILURE, null, null, "github", AuditResult.FAILURE);
+                    res.sendRedirect(webOrigin + "/?error=login_failed");
+                }));
         return http.build();
     }
 

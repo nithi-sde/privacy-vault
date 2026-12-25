@@ -21,6 +21,11 @@ import org.springframework.context.annotation.Bean;
 public class SliceTestSupport {
 
     @Bean
+    dev.nithish.privacyvault.audit.AuditService auditService() {
+        return mock(dev.nithish.privacyvault.audit.AuditService.class);
+    }
+
+    @Bean
     dev.nithish.privacyvault.auth.GithubEmailClient githubEmailClient() {
         return mock(dev.nithish.privacyvault.auth.GithubEmailClient.class);
     }

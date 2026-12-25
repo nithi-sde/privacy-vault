@@ -2,6 +2,8 @@ package dev.nithish.privacyvault.session;
 
 import java.time.Clock;
 import java.time.Duration;
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.auth.RefreshTokenRepository;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,9 +33,11 @@ public class SessionService {
 
     private final SessionStore store;
     private final RefreshTokenRepository refreshTokens;
+    private final AuditService audit;
     private final Clock clock;
 
-    public SessionService(SessionStore store, RefreshTokenRepository refreshTokens, Clock clock) {
+    public SessionService(SessionStore store, RefreshTokenRepository refreshTokens, AuditService audit, Clock clock) {
+        this.audit = audit;
         this.store = store;
         this.refreshTokens = refreshTokens;
         this.clock = clock;
@@ -47,6 +51,7 @@ public class SessionService {
         while (live.size() >= MAX_SESSIONS) {
             SessionInfo oldest = live.remove(0);
             revokeInternal(oldest);
+            audit.record(AuditAction.SESSION_EVICTED, userId, userId, "session:" + oldest.id());
         }
         var session = new SessionInfo(UUID.randomUUID(), userId, device, ipTrunc, now, now,
                 now.plus(ABSOLUTE_TIMEOUT), null);

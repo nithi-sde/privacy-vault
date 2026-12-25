@@ -1,6 +1,11 @@
 package dev.nithish.privacyvault.auth;
 
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
+import dev.nithish.privacyvault.common.CurrentUser;
 import dev.nithish.privacyvault.common.Roles;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import dev.nithish.privacyvault.crypto.EmailHmac;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -35,18 +40,24 @@ public class AdminUserController {
 
     private final UserRepository users;
     private final EmailHmac emailHmac;
+    private final AuditService audit;
 
-    public AdminUserController(UserRepository users, EmailHmac emailHmac) {
+    public AdminUserController(UserRepository users, EmailHmac emailHmac, AuditService audit) {
         this.users = users;
         this.emailHmac = emailHmac;
+        this.audit = audit;
     }
 
     @PostMapping("/lookup")
     @PreAuthorize(Roles.ADMIN)
-    ResponseEntity<UserSummary> lookup(@Valid @RequestBody LookupRequest body) {
+    ResponseEntity<UserSummary> lookup(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody LookupRequest body) {
+        UUID adminId = CurrentUser.of(jwt).id();
         return users.findByEmailHmac(emailHmac.ofEmail(body.email()))
-                .map(u -> ResponseEntity.ok(new UserSummary(u.getId(), u.getRole().name(), u.getStatus().name(),
-                        u.getCreatedAt())))
+                .map(u -> {
+                    audit.record(AuditAction.ADMIN_DATA_ACCESS, adminId, u.getId(), "user-lookup");
+                    return ResponseEntity.ok(new UserSummary(u.getId(), u.getRole().name(), u.getStatus().name(),
+                            u.getCreatedAt()));
+                })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 }

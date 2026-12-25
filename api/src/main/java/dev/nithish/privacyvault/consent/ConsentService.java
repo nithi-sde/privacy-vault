@@ -1,5 +1,7 @@
 package dev.nithish.privacyvault.consent;
 
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
@@ -29,8 +31,11 @@ public class ConsentService {
     private final ConsentPurposeRepository purposes;
     private final ConsentRecordRepository records;
     private final Clock clock;
+    private final AuditService audit;
 
-    public ConsentService(ConsentPurposeRepository purposes, ConsentRecordRepository records, Clock clock) {
+    public ConsentService(ConsentPurposeRepository purposes, ConsentRecordRepository records, Clock clock,
+            AuditService audit) {
+        this.audit = audit;
         this.purposes = purposes;
         this.records = records;
         this.clock = clock;
@@ -60,8 +65,11 @@ public class ConsentService {
     @Transactional
     public ConsentRecord record(UUID userId, String purposeCode, boolean granted, ConsentSource source) {
         ConsentPurpose p = purposes.findByCodeAndActiveTrue(purposeCode).orElseThrow(UnknownPurposeException::new);
-        return records.save(new ConsentRecord(UUID.randomUUID(), userId, p.getId(), p.getPolicyVersion(), granted,
+        var saved = records.save(new ConsentRecord(UUID.randomUUID(), userId, p.getId(), p.getPolicyVersion(), granted,
                 source, clock.instant()));
+        audit.record(granted ? AuditAction.CONSENT_GRANTED : AuditAction.CONSENT_WITHDRAWN, userId, userId,
+                "consent:" + p.getCode());
+        return saved;
     }
 
     @Transactional(readOnly = true)

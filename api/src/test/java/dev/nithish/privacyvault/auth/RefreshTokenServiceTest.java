@@ -37,6 +37,7 @@ class RefreshTokenServiceTest {
     final List<RefreshToken> db = new ArrayList<>();
     final RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
     final UserRepository users = mock(UserRepository.class);
+    final dev.nithish.privacyvault.audit.AuditService audit = mock(dev.nithish.privacyvault.audit.AuditService.class);
     final dev.nithish.privacyvault.session.SessionService sessions =
             mock(dev.nithish.privacyvault.session.SessionService.class);
     final UUID userId = UUID.randomUUID();
@@ -78,7 +79,7 @@ class RefreshTokenServiceTest {
         when(sessions.validate(any(), any())).thenAnswer(inv -> java.util.Optional.of(
                 new dev.nithish.privacyvault.session.SessionInfo(inv.getArgument(0), inv.getArgument(1), "d", "ip",
                         T0, T0, T0.plus(Duration.ofDays(7)), null)));
-        service = new RefreshTokenService(repo, users, sessions, clock);
+        service = new RefreshTokenService(repo, users, sessions, audit, clock);
 
         logs = new ListAppender<>();
         logs.start();
@@ -152,6 +153,17 @@ class RefreshTokenServiceTest {
         assertThat(db).allSatisfy(t -> assertThat(t.getRevokedAt()).isNotNull());
         // The legitimate holder of the newest token is logged out too: the attacker may hold a copy.
         assertThatThrownBy(() -> service.rotate(t3.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void reuseWritesAnIndependentAuditRowSoItSurvivesTheFailedRequest() {
+        var first = service.issue(userId, sessionId);
+        service.rotate(first.rawToken());
+        assertThatThrownBy(() -> service.rotate(first.rawToken())).isInstanceOf(InvalidRefreshTokenException.class);
+        verify(audit).recordIndependent(org.mockito.ArgumentMatchers.eq(
+                dev.nithish.privacyvault.audit.AuditAction.REFRESH_TOKEN_REUSE), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq(userId), org.mockito.ArgumentMatchers.startsWith("family:"),
+                org.mockito.ArgumentMatchers.eq(dev.nithish.privacyvault.audit.AuditResult.DENIED));
     }
 
     @Test

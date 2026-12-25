@@ -1,5 +1,7 @@
 package dev.nithish.privacyvault.session;
 
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.common.CurrentUser;
 import dev.nithish.privacyvault.common.Roles;
 import java.time.Instant;
@@ -25,9 +27,11 @@ public class SessionController {
     }
 
     private final SessionService sessions;
+    private final AuditService audit;
 
-    public SessionController(SessionService sessions) {
+    public SessionController(SessionService sessions, AuditService audit) {
         this.sessions = sessions;
+        this.audit = audit;
     }
 
     @GetMapping
@@ -44,14 +48,20 @@ public class SessionController {
     @PreAuthorize(Roles.ANY_USER)
     ResponseEntity<Void> revoke(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         var me = CurrentUser.of(jwt);
-        return sessions.revoke(me.id(), id) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+        if (!sessions.revoke(me.id(), id)) {
+            return ResponseEntity.notFound().build();
+        }
+        audit.record(AuditAction.SESSION_REVOKED, me.id(), me.id(), "session:" + id);
+        return ResponseEntity.noContent().build();
     }
 
     /** Log out all devices, this one included, in one request. */
     @DeleteMapping
     @PreAuthorize(Roles.ANY_USER)
     ResponseEntity<Void> revokeAll(@AuthenticationPrincipal Jwt jwt) {
-        sessions.revokeAll(CurrentUser.of(jwt).id());
+        var me = CurrentUser.of(jwt);
+        int n = sessions.revokeAll(me.id());
+        audit.record(AuditAction.SESSIONS_REVOKED_ALL, me.id(), me.id(), "sessions:" + n);
         return ResponseEntity.noContent().build();
     }
 }

@@ -51,10 +51,10 @@ class GdprLifecycleIntegrationTest extends IntegrationTestSupport {
         var first = provisioning.loginGithubUser(12001, new GithubProfile("life@example.com", "Life Cycle"));
         consents.record(first.getId(), "usage_analytics", true, ConsentSource.WEB);
         var export = dsar.create(first.getId(), steppedUpSession(first.getId()), DsarType.EXPORT);
-        dsar.start(export.getId());
+        dsar.start(UUID.randomUUID(), export.getId()); // admin id
         exports.processPending();
         var zip = exports.download(first.getId(), export.getId()).zip();
-        assertThat(ExportIntegrationTest.unzip(zip)).containsKey("profile.json");
+        assertThat(dev.nithish.privacyvault.support.Zips.unzip(zip)).containsKey("profile.json");
 
         // erase
         var deletion = dsar.create(first.getId(), steppedUpSession(first.getId()), DsarType.DELETION);

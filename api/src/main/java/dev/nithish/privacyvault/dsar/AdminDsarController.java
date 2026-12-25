@@ -1,6 +1,9 @@
 package dev.nithish.privacyvault.dsar;
 
+import dev.nithish.privacyvault.common.CurrentUser;
 import dev.nithish.privacyvault.common.Roles;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -51,19 +54,20 @@ public class AdminDsarController {
 
     @GetMapping("/{id}")
     @PreAuthorize(Roles.ADMIN)
-    AdminDsarView one(@PathVariable UUID id) {
-        return AdminDsarView.of(dsar.get(id), dsar.now());
+    AdminDsarView one(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return AdminDsarView.of(dsar.getAsAdmin(CurrentUser.of(jwt).id(), id), dsar.now());
     }
 
     @PostMapping("/{id}/start")
     @PreAuthorize(Roles.ADMIN)
-    AdminDsarView start(@PathVariable UUID id) {
-        return AdminDsarView.of(dsar.start(id), dsar.now());
+    AdminDsarView start(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return AdminDsarView.of(dsar.start(CurrentUser.of(jwt).id(), id), dsar.now());
     }
 
     @PostMapping("/{id}/reject")
     @PreAuthorize(Roles.ADMIN)
-    AdminDsarView reject(@PathVariable UUID id, @Valid @RequestBody RejectRequest body) {
-        return AdminDsarView.of(dsar.reject(id, body.reason().trim()), dsar.now());
+    AdminDsarView reject(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+            @Valid @RequestBody RejectRequest body) {
+        return AdminDsarView.of(dsar.reject(CurrentUser.of(jwt).id(), id, body.reason().trim()), dsar.now());
     }
 }

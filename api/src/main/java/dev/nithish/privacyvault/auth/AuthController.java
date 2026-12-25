@@ -1,6 +1,8 @@
 package dev.nithish.privacyvault.auth;
 
 import dev.nithish.privacyvault.auth.jwt.AccessTokenService;
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.common.ClientIp;
 import dev.nithish.privacyvault.ratelimit.RateLimitExceededException;
 import dev.nithish.privacyvault.ratelimit.RateLimitKeys;
@@ -37,10 +39,12 @@ public class AuthController {
     private final RateLimitPolicy rateLimits;
     private final Clock clock;
     private final String webOrigin;
+    private final AuditService audit;
 
     public AuthController(RefreshTokenService refreshTokens, AccessTokenService accessTokens,
             SessionService sessions, RateLimiter rateLimiter, RateLimitPolicy rateLimits, Clock clock,
-            @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin) {
+            @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin, AuditService audit) {
+        this.audit = audit;
         this.webOrigin = webOrigin;
         this.refreshTokens = refreshTokens;
         this.accessTokens = accessTokens;
@@ -105,7 +109,10 @@ public class AuthController {
     @PreAuthorize("permitAll()")
     ResponseEntity<Void> logout(
             @CookieValue(name = RefreshCookies.REFRESH, required = false) String refreshToken) {
-        refreshTokens.revoke(refreshToken).ifPresent(r -> sessions.end(r.sessionId(), r.userId()));
+        refreshTokens.revoke(refreshToken).ifPresent(r -> {
+            sessions.end(r.sessionId(), r.userId());
+            audit.record(AuditAction.LOGOUT, r.userId(), r.userId(), "session:" + r.sessionId());
+        });
         return ResponseEntity.noContent()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, RefreshCookies.clearRefresh().toString())

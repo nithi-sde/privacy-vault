@@ -1,5 +1,7 @@
 package dev.nithish.privacyvault.auth;
 
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.crypto.DataKeyService;
 import dev.nithish.privacyvault.crypto.EmailHmac;
 import java.time.Clock;
@@ -37,9 +39,11 @@ public class UserProvisioningService {
     private final Clock clock;
     private final TransactionOperations tx;
     private final Set<Long> adminGithubIds;
+    private final AuditService audit;
 
     public UserProvisioningService(UserRepository users, DataKeyService keys, EmailHmac emailHmac, Clock clock,
-            TransactionOperations tx, @Value("${PV_ADMIN_GITHUB_IDS:}") String adminGithubIds) {
+            TransactionOperations tx, @Value("${PV_ADMIN_GITHUB_IDS:}") String adminGithubIds, AuditService audit) {
+        this.audit = audit;
         this.users = users;
         this.keys = keys;
         this.emailHmac = emailHmac;
@@ -86,6 +90,7 @@ public class UserProvisioningService {
             user.changeRole(Role.PRIVACY_ADMIN);
             log.warn("security_event=role_changed user_id={} role={} source=PV_ADMIN_GITHUB_IDS", user.getId(),
                     Role.PRIVACY_ADMIN);
+            audit.record(AuditAction.ROLE_CHANGED, null, user.getId(), "role:" + Role.PRIVACY_ADMIN);
         }
         keys.ensureKey(user.getId()); // before any PII is flushed for this user
         if (profile != null) {

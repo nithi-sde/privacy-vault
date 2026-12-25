@@ -26,7 +26,8 @@ class UserProvisioningServiceTest {
 
     UserProvisioningService serviceAt(Instant now) {
         return new UserProvisioningService(repo, keys, new dev.nithish.privacyvault.crypto.EmailHmac(new byte[32]),
-                Clock.fixed(now, ZoneOffset.UTC), TransactionOperations.withoutTransaction(), "1000001, 1000002");
+                Clock.fixed(now, ZoneOffset.UTC), TransactionOperations.withoutTransaction(), "1000001, 1000002",
+                mock(dev.nithish.privacyvault.audit.AuditService.class));
     }
 
     @Test

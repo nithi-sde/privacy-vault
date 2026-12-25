@@ -1,5 +1,7 @@
 package dev.nithish.privacyvault.dsar;
 
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.auth.UserRepository;
 import dev.nithish.privacyvault.crypto.DataKeyService;
 import dev.nithish.privacyvault.crypto.EmailHmac;
@@ -40,9 +42,11 @@ public class ErasureService {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final AuditService audit;
 
     public ErasureService(DsarRepository requests, UserRepository users, SessionService sessions, DataKeyService keys,
-            EmailHmac hmac, JdbcTemplate jdbc, TransactionTemplate tx, Clock clock) {
+            EmailHmac hmac, JdbcTemplate jdbc, TransactionTemplate tx, Clock clock, AuditService audit) {
+        this.audit = audit;
         this.requests = requests;
         this.users = users;
         this.sessions = sessions;
@@ -62,9 +66,11 @@ public class ErasureService {
                 if (erase(r.getId())) {
                     erased++;
                 }
+            } catch (org.springframework.orm.ObjectOptimisticLockingFailureException e) {
+                // The user cancelled (or an admin rejected) at the same moment and won: nothing was erased.
+                log.warn("Erasure of request {} skipped: request changed concurrently", r.getId());
             } catch (RuntimeException e) {
-                // e.g. the user cancelled at the same moment (optimistic lock): nothing was erased; retried next run
-                log.error("Erasure failed for request {}", r.getId(), e);
+                log.error("Erasure failed for request {}", r.getId(), e); // nothing erased (rolled back); retried
             }
         }
         if (erased > 0) {
@@ -101,6 +107,8 @@ public class ErasureService {
             String ref = user == null ? "unknown" : hmac.of("github", Long.toString(user.getGithubId()));
             jdbc.update("insert into tombstones (request_id, user_ref_hash, deleted_at) values (?, ?, ?)",
                     requestId, ref, Timestamp.from(now));
+            audit.record(AuditAction.ACCOUNT_ERASED, null, userId, "dsar:" + requestId);
+            audit.record(AuditAction.DSAR_COMPLETED, null, userId, "dsar:" + requestId);
             return true;
         });
         if (Boolean.TRUE.equals(done)) {

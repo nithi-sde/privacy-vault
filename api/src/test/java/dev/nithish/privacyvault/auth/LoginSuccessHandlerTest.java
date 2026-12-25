@@ -34,8 +34,10 @@ class LoginSuccessHandlerTest {
                 new RefreshTokenService.Issued("T".repeat(43), NOW.plusSeconds(7 * 24 * 3600)));
         var store = new dev.nithish.privacyvault.support.InMemorySessionStore();
         var sessions = new dev.nithish.privacyvault.session.SessionService(store,
-                mock(RefreshTokenRepository.class), Clock.fixed(NOW, ZoneOffset.UTC));
-        var handler = new LoginSuccessHandler(refreshTokens, sessions, Clock.fixed(NOW, ZoneOffset.UTC),
+                mock(RefreshTokenRepository.class), mock(dev.nithish.privacyvault.audit.AuditService.class),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        var handler = new LoginSuccessHandler(refreshTokens, sessions, mock(dev.nithish.privacyvault.audit.AuditService.class),
+                Clock.fixed(NOW, ZoneOffset.UTC),
                 "https://app.example");
 
         var principal = new DefaultOAuth2User(List.of(new SimpleGrantedAuthority("ROLE_USER")),
@@ -83,8 +85,9 @@ class LoginSuccessHandlerTest {
         var store = new dev.nithish.privacyvault.support.InMemorySessionStore();
         var clock = Clock.fixed(NOW, ZoneOffset.UTC);
         var sessions = new dev.nithish.privacyvault.session.SessionService(store, mock(RefreshTokenRepository.class),
-                clock);
-        var handler = new LoginSuccessHandler(refreshTokens, sessions, clock, "https://app.example");
+                mock(dev.nithish.privacyvault.audit.AuditService.class), clock);
+        var handler = new LoginSuccessHandler(refreshTokens, sessions,
+                mock(dev.nithish.privacyvault.audit.AuditService.class), clock, "https://app.example");
         var userId = UUID.randomUUID();
         var existing = sessions.create(userId, "d", "ip");
         var request = new MockHttpServletRequest();
@@ -106,8 +109,9 @@ class LoginSuccessHandlerTest {
         var store = new dev.nithish.privacyvault.support.InMemorySessionStore();
         var clock = Clock.fixed(NOW, ZoneOffset.UTC);
         var sessions = new dev.nithish.privacyvault.session.SessionService(store, mock(RefreshTokenRepository.class),
-                clock);
-        var handler = new LoginSuccessHandler(mock(RefreshTokenService.class), sessions, clock, "https://app.example");
+                mock(dev.nithish.privacyvault.audit.AuditService.class), clock);
+        var handler = new LoginSuccessHandler(mock(RefreshTokenService.class), sessions,
+                mock(dev.nithish.privacyvault.audit.AuditService.class), clock, "https://app.example");
         var victim = UUID.randomUUID();
         var victimSession = sessions.create(victim, "d", "ip");
         var request = new MockHttpServletRequest();

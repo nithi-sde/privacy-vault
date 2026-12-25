@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditResult;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.common.ClientIp;
 import dev.nithish.privacyvault.session.DeviceLabel;
 import dev.nithish.privacyvault.session.SessionService;
@@ -30,13 +33,15 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     private final RefreshTokenService refreshTokens;
     private final SessionService sessions;
+    private final AuditService audit;
     private final Clock clock;
     private final String webOrigin;
 
-    public LoginSuccessHandler(RefreshTokenService refreshTokens, SessionService sessions, Clock clock,
-            @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin) {
+    public LoginSuccessHandler(RefreshTokenService refreshTokens, SessionService sessions, AuditService audit,
+            Clock clock, @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin) {
         this.refreshTokens = refreshTokens;
         this.sessions = sessions;
+        this.audit = audit;
         this.clock = clock;
         this.webOrigin = webOrigin;
     }
@@ -55,6 +60,13 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
             String expectedUser = (String) httpSession.getAttribute(STEP_UP_USER);
             httpSession.invalidate();
             boolean ok = userId.toString().equals(expectedUser) && sessions.markStepUp(UUID.fromString(sid), userId);
+            UUID subject = expectedUser == null ? null : UUID.fromString(expectedUser);
+            if (ok) {
+                audit.record(AuditAction.STEP_UP_SUCCESS, userId, userId, "session:" + sid);
+            } else {
+                audit.recordIndependent(AuditAction.STEP_UP_FAILURE, userId, subject, "session:" + sid,
+                        AuditResult.DENIED);
+            }
             response.sendRedirect(webOrigin + (ok ? "/requests?stepup=ok" : "/?error=stepup_failed"));
             return;
         }
@@ -63,6 +75,7 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
         var pvSession = sessions.create(userId, DeviceLabel.from(request.getHeader(HttpHeaders.USER_AGENT)),
                 ClientIp.truncated(request));
         var issued = refreshTokens.issue(userId, pvSession.id());
+        audit.record(AuditAction.LOGIN_SUCCESS, userId, userId, "session:" + pvSession.id());
         Duration maxAge = Duration.between(clock.instant(), issued.expiresAt());
         response.addHeader(HttpHeaders.SET_COOKIE, RefreshCookies.refresh(issued.rawToken(), maxAge).toString());
         response.addHeader(HttpHeaders.SET_COOKIE,

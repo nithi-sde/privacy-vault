@@ -16,7 +16,8 @@ class SessionServiceTest {
     final MutableClock clock = new MutableClock();
     final dev.nithish.privacyvault.auth.RefreshTokenRepository refreshTokens =
             org.mockito.Mockito.mock(dev.nithish.privacyvault.auth.RefreshTokenRepository.class);
-    final SessionService sessions = new SessionService(store, refreshTokens, clock);
+    final SessionService sessions = new SessionService(store, refreshTokens,
+            org.mockito.Mockito.mock(dev.nithish.privacyvault.audit.AuditService.class), clock);
     final UUID user = UUID.randomUUID();
 
     @Test

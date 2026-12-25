@@ -12,6 +12,9 @@ import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditResult;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.session.SessionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,11 +53,13 @@ public class RefreshTokenService {
     private final RefreshTokenRepository tokens;
     private final UserRepository users;
     private final SessionService sessions;
+    private final AuditService audit;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
     public RefreshTokenService(RefreshTokenRepository tokens, UserRepository users, SessionService sessions,
-            Clock clock) {
+            AuditService audit, Clock clock) {
+        this.audit = audit;
         this.tokens = tokens;
         this.users = users;
         this.sessions = sessions;
@@ -153,9 +158,11 @@ public class RefreshTokenService {
 
     private InvalidRefreshTokenException reuseDetected(RefreshToken token, Instant now) {
         tokens.revokeFamily(token.getFamilyId(), now);
-        // Ids only: no token, no hash, no PII. Day 18 replaces this log line with an audit-log write.
+        // Ids only: no token, no hash, no PII. Audit row in its own transaction: it must survive the 401.
         log.warn("security_event=refresh_token_reuse user_id={} family_id={}", token.getUserId(),
                 token.getFamilyId());
+        audit.recordIndependent(AuditAction.REFRESH_TOKEN_REUSE, null, token.getUserId(),
+                "family:" + token.getFamilyId(), AuditResult.DENIED);
         return new InvalidRefreshTokenException();
     }
 

@@ -1,5 +1,7 @@
 package dev.nithish.privacyvault.dsar;
 
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.crypto.FieldCrypto;
 import java.time.Clock;
 import java.time.Instant;
@@ -26,9 +28,11 @@ public class ExportService {
     private final FieldCrypto crypto;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final AuditService audit;
 
     public ExportService(DsarRepository requests, ExportFileRepository files, ExportBuilder builder,
-            FieldCrypto crypto, TransactionTemplate tx, Clock clock) {
+            FieldCrypto crypto, TransactionTemplate tx, Clock clock, AuditService audit) {
+        this.audit = audit;
         this.requests = requests;
         this.files = files;
         this.builder = builder;
@@ -63,6 +67,8 @@ public class ExportService {
         byte[] zip = builder.build(r.getUserId(), now);
         files.save(new ExportFile(r.getId(), r.getUserId(), crypto.encryptBytes(r.getUserId(), zip), zip.length, now));
         r.moveTo(DsarStatus.COMPLETED, now);
+        audit.record(AuditAction.EXPORT_GENERATED, null, r.getUserId(), "dsar:" + r.getId());
+        audit.record(AuditAction.DSAR_COMPLETED, null, r.getUserId(), "dsar:" + r.getId());
     }
 
     @Transactional(readOnly = true)
@@ -87,6 +93,7 @@ public class ExportService {
         if (files.claimDownload(f.getId(), now) != 1) { // lost a race with a parallel download
             throw new ExportGoneException();
         }
+        audit.record(AuditAction.EXPORT_DOWNLOADED, userId, userId, "dsar:" + requestId);
         return new Download(crypto.decryptBytes(userId, ciphertext), f.getCreatedAt());
     }
 }

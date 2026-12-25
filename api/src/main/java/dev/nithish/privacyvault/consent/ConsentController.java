@@ -1,5 +1,7 @@
 package dev.nithish.privacyvault.consent;
 
+import dev.nithish.privacyvault.audit.AuditAction;
+import dev.nithish.privacyvault.audit.AuditService;
 import dev.nithish.privacyvault.common.CurrentUser;
 import dev.nithish.privacyvault.common.Roles;
 import jakarta.validation.Valid;
@@ -34,9 +36,11 @@ public class ConsentController {
     }
 
     private final ConsentService consents;
+    private final AuditService audit;
 
-    public ConsentController(ConsentService consents) {
+    public ConsentController(ConsentService consents, AuditService audit) {
         this.consents = consents;
+        this.audit = audit;
     }
 
     @GetMapping("/consent-purposes")
@@ -73,7 +77,8 @@ public class ConsentController {
     /** FR-4.5 for admins (e.g. to answer "prove this user consented"). Audited as admin data access (Day 18). */
     @GetMapping("/admin/users/{userId}/consents/history")
     @PreAuthorize(Roles.ADMIN)
-    List<ConsentService.HistoryEntry> historyForAdmin(@PathVariable UUID userId) {
+    List<ConsentService.HistoryEntry> historyForAdmin(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID userId) {
+        audit.record(AuditAction.ADMIN_DATA_ACCESS, CurrentUser.of(jwt).id(), userId, "consent-history");
         return consents.history(userId);
     }
 }
