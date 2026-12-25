@@ -115,6 +115,18 @@ public class RefreshTokenService {
         return tokens.findByTokenHash(hash(rawToken)).map(RefreshToken::getSessionId);
     }
 
+    /** Owner of a token that is still usable (not used, revoked or expired), without rotating it. For step-up. */
+    @Transactional(readOnly = true)
+    public Optional<Revoked> peekActive(String rawToken) {
+        if (rawToken == null || !WELL_FORMED.matcher(rawToken).matches()) {
+            return Optional.empty();
+        }
+        Instant now = clock.instant();
+        return tokens.findByTokenHash(hash(rawToken))
+                .filter(t -> t.getUsedAt() == null && t.getRevokedAt() == null && now.isBefore(t.getExpiresAt()))
+                .map(t -> new Revoked(t.getUserId(), t.getSessionId()));
+    }
+
     /**
      * Logout (Day 6). Revokes the whole family of the presented token, whether it is current, already used or
      * expired: logging out must always work. Unknown or malformed tokens are ignored (logout is idempotent and

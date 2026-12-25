@@ -3,6 +3,10 @@ package dev.nithish.privacyvault.auth;
 import dev.nithish.privacyvault.crypto.DataKeyService;
 import dev.nithish.privacyvault.crypto.EmailHmac;
 import java.time.Clock;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,14 +36,25 @@ public class UserProvisioningService {
     private final EmailHmac emailHmac;
     private final Clock clock;
     private final TransactionOperations tx;
+    private final Set<Long> adminGithubIds;
 
     public UserProvisioningService(UserRepository users, DataKeyService keys, EmailHmac emailHmac, Clock clock,
-            TransactionOperations tx) {
+            TransactionOperations tx, @Value("${PV_ADMIN_GITHUB_IDS:}") String adminGithubIds) {
         this.users = users;
         this.keys = keys;
         this.emailHmac = emailHmac;
         this.clock = clock;
         this.tx = tx;
+        this.adminGithubIds = parseIds(adminGithubIds);
+    }
+
+    /** PV_ADMIN_GITHUB_IDS: comma-separated numeric GitHub ids that become PRIVACY_ADMIN on login (bootstrap). */
+    static Set<Long> parseIds(String csv) {
+        if (csv == null || csv.isBlank()) {
+            return Set.of();
+        }
+        return Arrays.stream(csv.split(",")).map(String::trim).filter(x -> !x.isEmpty()).map(Long::parseLong)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** Login without profile data (tests, re-login where the profile is unchanged). */
@@ -66,6 +81,11 @@ public class UserProvisioningService {
         } else {
             user = users.saveAndFlush(new UserAccount(UUID.randomUUID(), githubId, Role.USER, UserStatus.ACTIVE, now));
             log.info("Created user {}", user.getId()); // internal id only, never GitHub profile data
+        }
+        if (user.getRole() == Role.USER && adminGithubIds.contains(githubId)) {
+            user.changeRole(Role.PRIVACY_ADMIN);
+            log.warn("security_event=role_changed user_id={} role={} source=PV_ADMIN_GITHUB_IDS", user.getId(),
+                    Role.PRIVACY_ADMIN);
         }
         keys.ensureKey(user.getId()); // before any PII is flushed for this user
         if (profile != null) {

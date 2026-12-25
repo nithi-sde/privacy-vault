@@ -68,4 +68,57 @@ class LoginSuccessHandlerTest {
         assertThat(created.ipTrunc()).isEqualTo("203.0.113.0"); // never the full IP
         verify(refreshTokens).issue(userId, created.id());
     }
+
+    // ---- Day 14: step-up re-login (FR-6.3) -------------------------------------------------------------
+
+    private org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken authFor(UUID userId) {
+        var p = new DefaultOAuth2User(List.of(new SimpleGrantedAuthority("ROLE_USER")),
+                Map.of("id", 42L, GithubOAuth2UserService.USER_ID, userId.toString()), "id");
+        return new OAuth2AuthenticationToken(p, p.getAuthorities(), "github");
+    }
+
+    @Test
+    void stepUpOfTheSameAccountMarksTheExistingSessionAndIssuesNothingNew() throws Exception {
+        var refreshTokens = mock(RefreshTokenService.class);
+        var store = new dev.nithish.privacyvault.support.InMemorySessionStore();
+        var clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        var sessions = new dev.nithish.privacyvault.session.SessionService(store, mock(RefreshTokenRepository.class),
+                clock);
+        var handler = new LoginSuccessHandler(refreshTokens, sessions, clock, "https://app.example");
+        var userId = UUID.randomUUID();
+        var existing = sessions.create(userId, "d", "ip");
+        var request = new MockHttpServletRequest();
+        request.getSession(true).setAttribute(LoginSuccessHandler.STEP_UP_SESSION, existing.id().toString());
+        request.getSession().setAttribute(LoginSuccessHandler.STEP_UP_USER, userId.toString());
+        var response = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(request, response, authFor(userId));
+
+        assertThat(response.getRedirectedUrl()).isEqualTo("https://app.example/requests?stepup=ok");
+        assertThat(store.sessions.get(existing.id()).stepUpAt()).isEqualTo(NOW);
+        assertThat(store.sessions).hasSize(1); // no new session
+        assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void stepUpWithADifferentGithubAccountIsRefused() throws Exception {
+        var store = new dev.nithish.privacyvault.support.InMemorySessionStore();
+        var clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        var sessions = new dev.nithish.privacyvault.session.SessionService(store, mock(RefreshTokenRepository.class),
+                clock);
+        var handler = new LoginSuccessHandler(mock(RefreshTokenService.class), sessions, clock, "https://app.example");
+        var victim = UUID.randomUUID();
+        var victimSession = sessions.create(victim, "d", "ip");
+        var request = new MockHttpServletRequest();
+        request.getSession(true).setAttribute(LoginSuccessHandler.STEP_UP_SESSION, victimSession.id().toString());
+        request.getSession().setAttribute(LoginSuccessHandler.STEP_UP_USER, victim.toString());
+        var response = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(request, response, authFor(UUID.randomUUID()));
+
+        assertThat(response.getRedirectedUrl()).isEqualTo("https://app.example/?error=stepup_failed");
+        assertThat(store.sessions.get(victimSession.id()).stepUpAt()).isNull();
+        assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+    }
 }

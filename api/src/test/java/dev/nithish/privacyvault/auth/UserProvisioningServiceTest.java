@@ -26,7 +26,7 @@ class UserProvisioningServiceTest {
 
     UserProvisioningService serviceAt(Instant now) {
         return new UserProvisioningService(repo, keys, new dev.nithish.privacyvault.crypto.EmailHmac(new byte[32]),
-                Clock.fixed(now, ZoneOffset.UTC), TransactionOperations.withoutTransaction());
+                Clock.fixed(now, ZoneOffset.UTC), TransactionOperations.withoutTransaction(), "1000001, 1000002");
     }
 
     @Test
@@ -93,5 +93,18 @@ class UserProvisioningServiceTest {
     void profileToStringNeverShowsPii() {
         assertThat(new UserProvisioningService.GithubProfile("alice@example.com", "Alice").toString())
                 .doesNotContain("alice").doesNotContain("Alice");
+    }
+
+    // ---- Day 14: admin bootstrap -----------------------------------------------------------------------
+
+    @Test
+    void githubIdsListedInPvAdminGithubIdsBecomePrivacyAdminOnLogin() {
+        when(repo.findByGithubId(1000002L)).thenReturn(Optional.empty());
+        when(repo.findByGithubId(55L)).thenReturn(Optional.empty());
+        when(repo.saveAndFlush(any(UserAccount.class))).thenAnswer(i -> i.getArgument(0));
+
+        assertThat(serviceAt(T1).loginGithubUser(1000002L).getRole()).isEqualTo(Role.PRIVACY_ADMIN);
+        assertThat(serviceAt(T1).loginGithubUser(55L).getRole()).isEqualTo(Role.USER);
+        assertThat(UserProvisioningService.parseIds("")).isEmpty();
     }
 }

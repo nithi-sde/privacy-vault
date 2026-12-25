@@ -15,6 +15,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,9 +36,12 @@ public class AuthController {
     private final RateLimiter rateLimiter;
     private final RateLimitPolicy rateLimits;
     private final Clock clock;
+    private final String webOrigin;
 
     public AuthController(RefreshTokenService refreshTokens, AccessTokenService accessTokens,
-            SessionService sessions, RateLimiter rateLimiter, RateLimitPolicy rateLimits, Clock clock) {
+            SessionService sessions, RateLimiter rateLimiter, RateLimitPolicy rateLimits, Clock clock,
+            @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin) {
+        this.webOrigin = webOrigin;
         this.refreshTokens = refreshTokens;
         this.accessTokens = accessTokens;
         this.sessions = sessions;
@@ -66,6 +71,30 @@ public class AuthController {
                 .header(HttpHeaders.SET_COOKIE, RefreshCookies.refresh(next.rawToken(), remaining).toString())
                 .header(HttpHeaders.SET_COOKIE, RefreshCookies.csrf(RefreshCookies.newCsrfToken(), remaining).toString())
                 .body(new TokenResponse(access.token(), "Bearer", access.expiresInSeconds()));
+    }
+
+    /**
+     * FR-6.3 step-up, part 1. A browser navigation (not XHR): the refresh cookie (path /api/v1/auth) identifies
+     * the session that wants to step up; it is remembered in the short-lived OAuth login session and the browser
+     * is sent through GitHub again. Part 2 is in LoginSuccessHandler. Nothing changes if the cookie is invalid.
+     */
+    @GetMapping("/step-up")
+    @PreAuthorize("permitAll()")
+    ResponseEntity<Void> stepUp(@CookieValue(name = RefreshCookies.REFRESH, required = false) String refreshToken,
+            HttpServletRequest request) {
+        var owner = refreshTokens.peekActive(refreshToken);
+        if (owner.isEmpty()) {
+            return redirect(webOrigin + "/?error=stepup_failed");
+        }
+        var httpSession = request.getSession(true);
+        httpSession.setAttribute(LoginSuccessHandler.STEP_UP_SESSION, owner.get().sessionId().toString());
+        httpSession.setAttribute(LoginSuccessHandler.STEP_UP_USER, owner.get().userId().toString());
+        return redirect("/oauth2/authorization/github");
+    }
+
+    private static ResponseEntity<Void> redirect(String location) {
+        return ResponseEntity.status(302).header(HttpHeaders.LOCATION, location)
+                .cacheControl(CacheControl.noStore()).build();
     }
 
     /**

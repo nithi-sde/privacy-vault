@@ -69,6 +69,29 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(pd);
     }
 
+    @ExceptionHandler(dev.nithish.privacyvault.dsar.StepUpRequiredException.class)
+    ResponseEntity<Object> handleStepUp(dev.nithish.privacyvault.dsar.StepUpRequiredException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        pd.setTitle("Step-up authentication required");
+        pd.setType(java.net.URI.create(dev.nithish.privacyvault.dsar.StepUpRequiredException.PROBLEM_TYPE));
+        addRequestId(pd);
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(pd);
+    }
+
+    @ExceptionHandler(dev.nithish.privacyvault.dsar.DsarNotFoundException.class)
+    ResponseEntity<Object> handleDsarNotFound(dev.nithish.privacyvault.dsar.DsarNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, "Not Found", ex.getMessage());
+    }
+
+    @ExceptionHandler({dev.nithish.privacyvault.dsar.IllegalDsarTransitionException.class,
+            dev.nithish.privacyvault.dsar.DuplicateDsarException.class,
+            org.springframework.orm.ObjectOptimisticLockingFailureException.class})
+    ResponseEntity<Object> handleConflict(RuntimeException ex) {
+        String detail = ex instanceof org.springframework.orm.ObjectOptimisticLockingFailureException
+                ? "The request was changed concurrently. Reload and try again." : ex.getMessage();
+        return problem(HttpStatus.CONFLICT, "Conflict", detail);
+    }
+
     @ExceptionHandler(dev.nithish.privacyvault.consent.UnknownPurposeException.class)
     ResponseEntity<Object> handleUnknownPurpose(dev.nithish.privacyvault.consent.UnknownPurposeException ex) {
         return problem(HttpStatus.NOT_FOUND, "Not Found", "Unknown consent purpose.");

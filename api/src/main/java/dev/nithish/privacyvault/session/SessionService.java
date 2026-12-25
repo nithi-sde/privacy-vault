@@ -126,6 +126,27 @@ public class SessionService {
         refreshTokens.revokeSession(s.id(), clock.instant());
     }
 
+    /** FR-6.3: the user just re-authenticated with GitHub in this session. */
+    public boolean markStepUp(UUID sessionId, UUID userId) {
+        Optional<SessionInfo> s = validate(sessionId, userId);
+        if (s.isEmpty()) {
+            return false;
+        }
+        Instant now = clock.instant();
+        SessionInfo updated = s.get().withStepUp(now).withLastSeen(now);
+        store.save(updated, ttl(updated, now));
+        return true;
+    }
+
+    /** A step-up authorises one sensitive action, not a 5-minute free-for-all. */
+    public void consumeStepUp(UUID sessionId, UUID userId) {
+        store.find(sessionId).filter(s -> s.userId().equals(userId)).ifPresent(s -> {
+            Instant now = clock.instant();
+            SessionInfo updated = s.withStepUp(null);
+            store.save(updated, ttl(updated, now));
+        });
+    }
+
     /** Logout of one session (its refresh-token family is revoked by the caller). */
     public void end(UUID sessionId, UUID userId) {
         store.delete(sessionId, userId);

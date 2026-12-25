@@ -67,6 +67,8 @@ public class SecurityConfig {
                 // The refresh cookie is the credential here (CSRF filter + token rotation protect it).
                 .requestMatchers(HttpMethod.POST, RefreshCookies.AUTH_PATH + "/refresh",
                         RefreshCookies.AUTH_PATH + "/logout").permitAll()
+                // Step-up starts as a browser navigation authenticated by the refresh cookie (FR-6.3).
+                .requestMatchers(HttpMethod.GET, RefreshCookies.AUTH_PATH + "/step-up").permitAll()
                 // API: must carry a valid token; the role rule is the @PreAuthorize on each handler
                 // (EndpointAuthorizationTest fails the build if one is missing). Anything else: denied.
                 .requestMatchers("/api/v1/**").authenticated()

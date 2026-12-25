@@ -24,6 +24,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class LoginSuccessHandler implements AuthenticationSuccessHandler {
 
+    /** Set by AuthController#stepUp in the OAuth login session: which session is re-authenticating. */
+    public static final String STEP_UP_SESSION = "pv.stepup.session";
+    public static final String STEP_UP_USER = "pv.stepup.user";
+
     private final RefreshTokenService refreshTokens;
     private final SessionService sessions;
     private final Clock clock;
@@ -42,6 +46,18 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
             Authentication authentication) throws IOException {
         var principal = (OAuth2User) authentication.getPrincipal();
         UUID userId = UUID.fromString(principal.getAttribute(GithubOAuth2UserService.USER_ID));
+        var httpSession = request.getSession(false);
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+
+        // FR-6.3 step-up, part 2: same GitHub account as the session that asked => mark that session as freshly
+        // re-authenticated. No new session, no new cookies. A different account is refused.
+        if (httpSession != null && httpSession.getAttribute(STEP_UP_SESSION) instanceof String sid) {
+            String expectedUser = (String) httpSession.getAttribute(STEP_UP_USER);
+            httpSession.invalidate();
+            boolean ok = userId.toString().equals(expectedUser) && sessions.markStepUp(UUID.fromString(sid), userId);
+            response.sendRedirect(webOrigin + (ok ? "/requests?stepup=ok" : "/?error=stepup_failed"));
+            return;
+        }
 
         // FR-2.1: server-side session; its id becomes the sid claim of every access token of this login.
         var pvSession = sessions.create(userId, DeviceLabel.from(request.getHeader(HttpHeaders.USER_AGENT)),
@@ -51,10 +67,8 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
         response.addHeader(HttpHeaders.SET_COOKIE, RefreshCookies.refresh(issued.rawToken(), maxAge).toString());
         response.addHeader(HttpHeaders.SET_COOKIE,
                 RefreshCookies.csrf(RefreshCookies.newCsrfToken(), maxAge).toString());
-        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
 
         // The login session only carried OAuth state; drop it so no server session outlives the login.
-        var httpSession = request.getSession(false);
         if (httpSession != null) {
             httpSession.invalidate();
         }

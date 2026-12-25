@@ -28,7 +28,8 @@ import org.springframework.test.web.servlet.MockMvc;
 class CrossUserAccessIntegrationTest extends IntegrationTestSupport {
 
     static final List<String> USER_GETS = List.of(
-            "/api/v1/me", "/api/v1/profile", "/api/v1/sessions", "/api/v1/consents", "/api/v1/consents/history");
+            "/api/v1/me", "/api/v1/profile", "/api/v1/sessions", "/api/v1/consents", "/api/v1/consents/history",
+            "/api/v1/dsar");
 
     @Autowired MockMvc mvc;
     @Autowired UserProvisioningService provisioning;
@@ -65,7 +66,7 @@ class CrossUserAccessIntegrationTest extends IntegrationTestSupport {
 
     @Test
     void userCannotReachAnyAdminEndpoint() throws Exception {
-        for (String path : List.of("/api/v1/admin/users/" + bId + "/consents/history")) {
+        for (String path : List.of("/api/v1/admin/users/" + bId + "/consents/history", "/api/v1/admin/dsar")) {
             assertThat(mvc.perform(get(path).header("Authorization", aBearer)).andReturn().getResponse().getStatus())
                     .as(path).isEqualTo(403);
         }
