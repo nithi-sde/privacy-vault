@@ -53,6 +53,14 @@ public class DsarRequest {
     @Column(length = 500)
     private String reason;
 
+    /**
+     * Highest deadline alert already raised (FR-7.1). Written only by {@link DeadlineService}'s bulk updates,
+     * never by saving the entity, so an admin action on a stale copy cannot reset it.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "deadline_alert", insertable = false, updatable = false)
+    private DeadlineFlag deadlineAlert;
+
     @Version
     private long version;
 
@@ -108,4 +116,5 @@ public class DsarRequest {
     public Instant getCompletedAt() { return completedAt; }
     public Instant getExecuteAfter() { return executeAfter; }
     public String getReason() { return reason; }
+    public DeadlineFlag getDeadlineAlert() { return deadlineAlert; }
 }
