@@ -10,7 +10,11 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -32,17 +36,30 @@ public class DsarController {
 
     /** What the data subject sees. The rejection reason is included (FR-6.6). */
     public record DsarView(UUID id, DsarType type, DsarStatus status, Instant receivedAt, Instant dueAt,
-            Instant verifiedAt, Instant completedAt, Instant executeAfter, String reason) {
+            Instant verifiedAt, Instant completedAt, Instant executeAfter, String reason,
+            Boolean downloadAvailable, Instant downloadExpiresAt) {
         static DsarView of(DsarRequest r) {
+            return of(r, null, null);
+        }
+
+        static DsarView of(DsarRequest r, ExportFile file, Instant now) {
             return new DsarView(r.getId(), r.getType(), r.getStatus(), r.getReceivedAt(), r.getDueAt(),
-                    r.getVerifiedAt(), r.getCompletedAt(), r.getExecuteAfter(), r.getReason());
+                    r.getVerifiedAt(), r.getCompletedAt(), r.getExecuteAfter(), r.getReason(),
+                    file == null ? null : file.isAvailable(now), file == null ? null : file.getExpiresAt());
         }
     }
 
     private final DsarService dsar;
+    private final ExportService exports;
 
-    public DsarController(DsarService dsar) {
+    public DsarController(DsarService dsar, ExportService exports) {
         this.dsar = dsar;
+        this.exports = exports;
+    }
+
+    private DsarView view(DsarRequest r) {
+        var file = r.getType() == DsarType.EXPORT ? exports.fileFor(r.getId()).orElse(null) : null;
+        return DsarView.of(r, file, dsar.now());
     }
 
     /** Requires a GitHub re-login in the last 5 minutes (403 step-up-required otherwise); 3 per day. */
@@ -58,13 +75,31 @@ public class DsarController {
     @GetMapping
     @PreAuthorize(Roles.ANY_USER)
     List<DsarView> mine(@AuthenticationPrincipal Jwt jwt) {
-        return dsar.mine(CurrentUser.of(jwt).id()).stream().map(DsarView::of).toList();
+        return dsar.mine(CurrentUser.of(jwt).id()).stream().map(this::view).toList();
     }
 
     @GetMapping("/{id}")
     @PreAuthorize(Roles.ANY_USER)
     DsarView one(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return DsarView.of(dsar.mine(CurrentUser.of(jwt).id(), id));
+        return view(dsar.mine(CurrentUser.of(jwt).id(), id));
+    }
+
+    /**
+     * FR-6.4 one-time download. POST: it changes state (the export is consumed) and must never be prefetched or
+     * cached. Authenticated with the bearer token, so no secret ever appears in a URL.
+     */
+    @PostMapping("/{id}/export/download")
+    @PreAuthorize(Roles.ANY_USER)
+    ResponseEntity<byte[]> download(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        var me = CurrentUser.of(jwt);
+        dsar.mine(me.id(), id); // 404 unless it is the caller's own request
+        var d = exports.download(me.id(), id);
+        String fileName = "privacyvault-export-" + d.createdAt().toString().substring(0, 10) + ".zip";
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                .cacheControl(CacheControl.noStore())
+                .body(d.zip());
     }
 
     @PostMapping("/{id}/cancel")

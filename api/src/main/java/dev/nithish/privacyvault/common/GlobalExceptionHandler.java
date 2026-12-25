@@ -78,6 +78,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(pd);
     }
 
+    @ExceptionHandler(dev.nithish.privacyvault.dsar.ExportGoneException.class)
+    ResponseEntity<Object> handleExportGone(dev.nithish.privacyvault.dsar.ExportGoneException ex) {
+        return problem(HttpStatus.GONE, "Gone", ex.getMessage());
+    }
+
     @ExceptionHandler(dev.nithish.privacyvault.dsar.DsarNotFoundException.class)
     ResponseEntity<Object> handleDsarNotFound(dev.nithish.privacyvault.dsar.DsarNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, "Not Found", ex.getMessage());
