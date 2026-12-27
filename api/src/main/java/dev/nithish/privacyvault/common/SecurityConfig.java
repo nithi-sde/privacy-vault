@@ -3,6 +3,7 @@ package dev.nithish.privacyvault.common;
 import dev.nithish.privacyvault.audit.AuditAction;
 import dev.nithish.privacyvault.audit.AuditResult;
 import dev.nithish.privacyvault.audit.AuditService;
+import dev.nithish.privacyvault.auth.OAuthCallbackHostFilter;
 import dev.nithish.privacyvault.auth.CsrfDoubleSubmitFilter;
 import dev.nithish.privacyvault.auth.GithubOAuth2UserService;
 import dev.nithish.privacyvault.auth.LoginSuccessHandler;
@@ -28,6 +29,7 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 
@@ -55,7 +57,8 @@ public class SecurityConfig {
             LoginSuccessHandler loginSuccessHandler,
             SessionService sessions,
             AuditService audit,
-            @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin) throws Exception {
+            @Value("${PV_WEB_ORIGIN:http://localhost:5173}") String webOrigin,
+            @Value("${PV_API_BASE_URL:http://localhost:8080}") String apiBaseUrl) throws Exception {
         http
             // Spring's own CSRF is off on purpose: API calls authenticate with a bearer header (not attached
             // automatically by browsers) and the only cookie-authenticated endpoints are guarded below.
@@ -64,6 +67,8 @@ public class SecurityConfig {
             .addFilterBefore(new CsrfDoubleSubmitFilter(
                     Set.of(RefreshCookies.AUTH_PATH + "/refresh", RefreshCookies.AUTH_PATH + "/logout")),
                     BearerTokenAuthenticationFilter.class)
+            // Behind the web app's proxy the GitHub callback must look like it arrived at PV_API_BASE_URL.
+            .addFilterBefore(new OAuthCallbackHostFilter(apiBaseUrl), OAuth2LoginAuthenticationFilter.class)
             // FR-2.2: a valid JWT is not enough; its session (sid) must still exist in Redis.
             .addFilterAfter(new SessionCheckFilter(sessions), BearerTokenAuthenticationFilter.class)
             .authorizeHttpRequests(a -> a
