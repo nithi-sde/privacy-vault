@@ -34,13 +34,15 @@
 - [x] Day 19: Scheduled deadline flags + retention job (config rules), OpenAPI docs, deploy (FR-7.1–7.3).
 
 ## Phase 6 — React portals (Dec 27–30)
-- [ ] Day 20: Vite + React + TS + shadcn/ui on Vercel; login, in-memory token, silent refresh, logout; CORS.
+- [x] Day 20: Vite + React + TS + shadcn/ui on Vercel; login, in-memory token, silent refresh, logout; CORS. *(Vercel proxy: one origin, so SameSite=Strict + CSRF cookie work)*
 - [ ] Day 21: Dashboard, profile, consents + history.
 - [ ] Day 22: My requests (export/delete/cancel/download) + active sessions.
 - [ ] Day 23: Admin queue with deadline badges, actions, audit list, demo data.
 
 ## Phase 7 — Hardening and launch (Dec 31–Jan 1)
 - [ ] Day 24: Security headers, body limit, actuator lockdown, Dependency-Check in CI, run acceptance checks.
+  - Real client IP through the Vercel proxy: today the API sees Vercel's IP, so per-IP rate limits (100/min global, login 10/min) are shared by all visitors. Fix: Vercel Routing Middleware adds `X-PV-Client-IP` + a shared-secret header (`PV_PROXY_SECRET`, env on both sides); the API uses that IP only when the secret matches (constant-time compare), otherwise the socket IP. Test: spoofed header without secret is ignored.
+  - Security headers/CSP on Vercel too (vercel.json `headers`), not only on the API; CSP must allow Swagger UI on the API (`'self'`).
 - [ ] Day 25: README, demo video, LinkedIn post, resume update. **Go live.**
 
 ## v2 backlog (January)
