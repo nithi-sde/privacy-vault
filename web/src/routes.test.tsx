@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routes } from './routes'
 import { AuthProvider } from './auth/AuthProvider'
 import { _resetSession } from './auth/session'
+import { fullApi } from './test/fixtures'
+import { renderApp } from './test/renderApp'
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -36,21 +38,10 @@ describe('routes', () => {
   })
 
   it('restores the session silently and shows the dashboard with the role', async () => {
-    document.cookie = 'csrf_token=c; path=/'
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) =>
-        Promise.resolve(
-          String(input) === '/api/v1/auth/refresh'
-            ? new Response(JSON.stringify({ accessToken: 'a', tokenType: 'Bearer', expiresIn: 900 }))
-            : new Response(JSON.stringify({ id: 'u1', role: 'PRIVACY_ADMIN' })),
-        ),
-      ),
-    )
-    renderAt('/dashboard')
-    expect(await screen.findByText(/you are signed in/i)).toBeInTheDocument()
+    renderApp('/dashboard', fullApi(), 'PRIVACY_ADMIN')
+    expect(await screen.findByRole('heading', { name: /welcome back/i })).toBeInTheDocument()
     expect(screen.getByText('Privacy admin')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /admin/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^admin$/i })).toBeInTheDocument()
   })
 
   it('shows a 404 page for unknown routes', async () => {

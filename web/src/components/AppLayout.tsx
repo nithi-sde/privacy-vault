@@ -1,4 +1,13 @@
-import { LayoutDashboard, ListChecks, LogOut, MonitorSmartphone, ScrollText, ShieldCheck } from 'lucide-react'
+import {
+  Activity,
+  LayoutDashboard,
+  ListChecks,
+  LogOut,
+  MonitorSmartphone,
+  ScrollText,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,9 +25,11 @@ export function AppLayout() {
 
   const nav = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/profile', label: 'Profile', icon: UserRound },
     { to: '/consents', label: 'Consents', icon: ListChecks },
     { to: '/requests', label: 'My requests', icon: ScrollText },
     { to: '/sessions', label: 'Sessions', icon: MonitorSmartphone },
+    { to: '/activity', label: 'Activity', icon: Activity },
     ...(isAdmin ? [{ to: '/admin', label: 'Admin', icon: ShieldCheck }] : []),
   ]
 
