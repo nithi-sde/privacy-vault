@@ -35,7 +35,7 @@
 
 ## Phase 6 — React portals (Dec 27–30)
 - [x] Day 20: Vite + React + TS + shadcn/ui on Vercel; login, in-memory token, silent refresh, logout; CORS. *(Vercel proxy: one origin, so SameSite=Strict + CSRF cookie work)*
-- [ ] Day 21: Dashboard, profile, consents + history.
+- [x] Day 21: Dashboard, profile, consents + history. *(+ Activity page: FR-9.1 lists it and no other day had it)*
 - [ ] Day 22: My requests (export/delete/cancel/download) + active sessions.
 - [ ] Day 23: Admin queue with deadline badges, actions, audit list, demo data.
 
